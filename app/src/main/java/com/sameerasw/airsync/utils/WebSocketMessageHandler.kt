@@ -59,12 +59,16 @@ object WebSocketMessageHandler {
      * @param message Raw JSON message string.
      */
     fun handleIncomingMessage(context: Context, json: String) {
-        Log.d(TAG, "Received WebSocket message: $json")
         try {
             val jsonObject = JSONObject(json)
             val type = jsonObject.optString("type")
-            Log.d(TAG, "Processing message type: $type")
             val data = jsonObject.optJSONObject("data") ?: JSONObject()
+            if (data.optBoolean("sensitive", false)) {
+                Log.d(TAG, "Received sensitive WebSocket message, type: $type")
+            } else {
+                Log.d(TAG, "Received WebSocket message: $json")
+            }
+            Log.d(TAG, "Processing message type: $type")
 
             if (type != "ping") {
                 Log.d(TAG, "Handling message type: $type")
@@ -112,14 +116,19 @@ object WebSocketMessageHandler {
 
             val text = data.optString("text")
             if (!text.isNullOrEmpty()) {
-                Log.d(TAG, "Clipboard update received from desktop: ${text.take(50)}...")
+                val sensitive = data.optBoolean("sensitive", false)
+                if (!sensitive) {
+                    Log.d(TAG, "Clipboard update received from desktop: ${text.take(50)}...")
+                }
 
-                // Notify ViewModel/UI to add entry to clipboard history
-                onClipboardEntryReceived?.invoke(text)
+                // Notify ViewModel/UI to add entry to clipboard history (never for sensitive text)
+                if (!sensitive) onClipboardEntryReceived?.invoke(text)
 
                 // Update system clipboard
-                ClipboardSyncManager.handleClipboardUpdate(context, text)
-                Log.d(TAG, "Clipboard updated from desktop: ${text.take(50)}...")
+                ClipboardSyncManager.handleClipboardUpdate(context, text, sensitive)
+                if (!sensitive) {
+                    Log.d(TAG, "Clipboard updated from desktop: ${text.take(50)}...")
+                }
             } else {
                 Log.w(TAG, "Clipboard update received but text is empty")
             }
