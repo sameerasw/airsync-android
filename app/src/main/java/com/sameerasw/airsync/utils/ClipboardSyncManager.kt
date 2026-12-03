@@ -17,6 +17,8 @@ object ClipboardSyncManager {
     private var isEnabled = false
     private var lastSentText: String? = null
     private var lastReceivedText: String? = null
+    @Volatile private var lastReceivedAt = 0L
+    private val shizukuSeq = java.util.concurrent.atomic.AtomicLong()
     private var syncJob: Job? = null
     private val syncScope = CoroutineScope(Dispatchers.IO)
 
@@ -150,6 +152,7 @@ object ClipboardSyncManager {
     fun handleClipboardUpdate(context: Context, text: String) {
         try {
             lastReceivedText = text
+            lastReceivedAt = android.os.SystemClock.elapsedRealtime()
 
             // Always update clipboard with the full received text
             val updated = ClipboardUtil.setClipboardText(context, text)
@@ -180,6 +183,47 @@ object ClipboardSyncManager {
             Log.e(TAG, "Error handling clipboard update: ${e.message}")
         }
     }
+
+    /**
+     * Called for every clipboard change seen by the Shizuku (shell-uid) listener.
+     *
+     * Unlike [onBackgroundClipboardCaptured] this never silently drops a copy:
+     *  - only an immediate echo of what the Mac just sent is skipped (copying the same text again
+     *    later is a deliberate action and is sent);
+     *  - if the Mac is not connected yet (e.g. reconnecting after the phone woke up) it waits up
+     *    to [SHIZUKU_WAIT_SECONDS] for the connection; a newer copy supersedes a waiting one.
+     */
+    fun onShizukuClipboard(context: Context, text: String) {
+        if (text.isBlank()) return
+        val sinceReceived = android.os.SystemClock.elapsedRealtime() - lastReceivedAt
+        if (text == lastReceivedText && sinceReceived < ECHO_WINDOW_MS) return
+
+        val seq = shizukuSeq.incrementAndGet()
+        syncScope.launch {
+            val enabled = try {
+                DataStoreManager(context).getClipboardSyncEnabled().first()
+            } catch (_: Exception) {
+                true
+            }
+            if (!enabled) {
+                Log.i(TAG, "Clipboard sync disabled in settings, not sending")
+                return@launch
+            }
+            for (attempt in 0 until SHIZUKU_WAIT_SECONDS) {
+                if (shizukuSeq.get() != seq) return@launch // a newer copy took over
+                if (WebSocketUtil.isConnected()) {
+                    Log.i(TAG, "Sending phone clipboard to Mac (${text.length} chars, waited ${attempt}s)")
+                    syncClipboardToDesktop(text)
+                    return@launch
+                }
+                kotlinx.coroutines.delay(1000)
+            }
+            Log.w(TAG, "Phone clipboard not sent: Mac not connected for ${SHIZUKU_WAIT_SECONDS}s")
+        }
+    }
+
+    private const val ECHO_WINDOW_MS = 5_000L
+    private const val SHIZUKU_WAIT_SECONDS = 30
 
     /**
      * Called by ClipboardGhostActivity when ClipboardAccessibilityService detects a copy
