@@ -213,7 +213,10 @@ private fun ClipboardActionScreen(
                         val textToSync = sharedText ?: ClipboardUtil.getClipboardText(context)
 
                         if (!textToSync.isNullOrEmpty()) {
-                            ClipboardSyncManager.syncTextToDesktop(textToSync)
+                            // Shared text has no clip to inspect; only a clipboard read can be sensitive
+                            val sensitive = sharedText == null &&
+                                    ClipboardUtil.isPrimaryClipSensitive(context)
+                            ClipboardSyncManager.syncTextToDesktop(textToSync, sensitive)
                             uiState = ClipboardUiState.Success
                             delay(1200)
                             onFinished()

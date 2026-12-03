@@ -1,12 +1,46 @@
 package com.sameerasw.airsync.utils
 
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Build
+import android.os.PersistableBundle
 import android.util.Log
 
 object ClipboardUtil {
     private const val TAG = "ClipboardUtil"
+
+    // ClipDescription.EXTRA_IS_SENSITIVE exists from API 33; apps and keyboards already set the
+    // same string key on older versions.
+    private val EXTRA_IS_SENSITIVE: String =
+        if (Build.VERSION.SDK_INT >= 33) ClipDescription.EXTRA_IS_SENSITIVE
+        else "android.content.extra.IS_SENSITIVE"
+
+    /**
+     * True if the clip's source marked it sensitive (password, 2FA code, ...)
+     */
+    fun isSensitive(description: ClipDescription?): Boolean {
+        return try {
+            description?.extras?.getBoolean(EXTRA_IS_SENSITIVE, false) == true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /**
+     * True if the current primary clip is marked sensitive. Reads only the clip description,
+     * not the clip data.
+     */
+    fun isPrimaryClipSensitive(context: Context): Boolean {
+        return try {
+            val clipboardManager =
+                context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            isSensitive(clipboardManager.primaryClipDescription)
+        } catch (e: Exception) {
+            false
+        }
+    }
 
     /**
      * Get the current text from clipboard
@@ -32,15 +66,20 @@ object ClipboardUtil {
     }
 
     /**
-     * Set text to clipboard
+     * Set text to clipboard. [sensitive] marks the clip so the system hides its preview.
      */
-    fun setClipboardText(context: Context, text: String): Boolean {
+    fun setClipboardText(context: Context, text: String, sensitive: Boolean = false): Boolean {
         return try {
             val clipboardManager =
                 context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             val clipData = ClipData.newPlainText("AirSync", text)
+            if (sensitive) {
+                clipData.description.extras = PersistableBundle().apply {
+                    putBoolean(EXTRA_IS_SENSITIVE, true)
+                }
+            }
             clipboardManager.setPrimaryClip(clipData)
-            Log.d(TAG, "Text set to clipboard: ${text.take(50)}...")
+            if (!sensitive) Log.d(TAG, "Text set to clipboard: ${text.take(50)}...")
             true
         } catch (e: Exception) {
             Log.e(TAG, "Error setting clipboard text: ${e.message}")

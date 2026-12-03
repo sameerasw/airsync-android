@@ -252,10 +252,12 @@ object JsonUtil {
     /**
      * Creates a JSON string for clipboard updates
      */
-    fun createClipboardUpdateJson(text: String): String {
+    fun createClipboardUpdateJson(text: String, sensitive: Boolean = false): String {
         // Escape quotes and newlines in the text
         val escapedText = text.replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r")
-        return """{"type":"clipboardUpdate","data":{"text":"$escapedText"}}"""
+        // "sensitive" is only present when true, so the format is unchanged for normal clips
+        val sensitiveField = if (sensitive) ""","sensitive":true""" else ""
+        return """{"type":"clipboardUpdate","data":{"text":"$escapedText"$sensitiveField}}"""
     }
 
     /**

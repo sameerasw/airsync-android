@@ -74,21 +74,23 @@ object ClipboardSyncManager {
     /**
      * Send clipboard text to desktop
      */
-    private fun syncClipboardToDesktop(text: String) {
+    private fun syncClipboardToDesktop(text: String, sensitive: Boolean = false) {
         if (text.isBlank()) return
 
         syncScope.launch(Dispatchers.IO) {
             try {
                 lastSentText = text
-                val clipboardJson = JsonUtil.createClipboardUpdateJson(text)
+                val clipboardJson = JsonUtil.createClipboardUpdateJson(text, sensitive)
 
-                Log.d(TAG, "Sending clipboard JSON: $clipboardJson")
+                if (!sensitive) Log.d(TAG, "Sending clipboard JSON: $clipboardJson")
 
                 val success = WebSocketUtil.sendMessage(clipboardJson)
                 if (success) {
-                    Log.d(TAG, "Clipboard synced to desktop: ${text.take(50)}...")
-                    // Notify callback about sent clipboard
-                    onClipboardSent?.invoke(text)
+                    if (!sensitive) {
+                        Log.d(TAG, "Clipboard synced to desktop: ${text.take(50)}...")
+                        // Notify callback about sent clipboard (history never keeps sensitive text)
+                        onClipboardSent?.invoke(text)
+                    }
                 } else {
                     Log.w(TAG, "Failed to sync clipboard to desktop")
                     // Reset lastSentText if sending failed
@@ -147,14 +149,14 @@ object ClipboardSyncManager {
     /**
      * Handle clipboard update received from desktop
      */
-    fun handleClipboardUpdate(context: Context, text: String) {
+    fun handleClipboardUpdate(context: Context, text: String, sensitive: Boolean = false) {
         try {
             lastReceivedText = text
 
             // Always update clipboard with the full received text
-            val updated = ClipboardUtil.setClipboardText(context, text)
+            val updated = ClipboardUtil.setClipboardText(context, text, sensitive)
             if (updated) {
-                Log.d(TAG, "Clipboard updated from desktop: ${text.take(200)}")
+                if (!sensitive) Log.d(TAG, "Clipboard updated from desktop: ${text.take(200)}")
             } else {
                 Log.w(TAG, "Failed to update clipboard from desktop")
             }
@@ -172,7 +174,7 @@ object ClipboardSyncManager {
                 } catch (_: Exception) {
                     true
                 }
-                if (continueEnabled && WebSocketUtil.isConnected() && isLinkOnly(text)) {
+                if (!sensitive && continueEnabled && WebSocketUtil.isConnected() && isLinkOnly(text)) {
                     NotificationUtil.showContinueBrowsingLink(context, text.trim(), keepPrevious)
                 }
             }
@@ -184,7 +186,7 @@ object ClipboardSyncManager {
     /**
      * Called by ClipboardGhostActivity when ClipboardAccessibilityService detects a copy
      */
-    fun onBackgroundClipboardCaptured(context: Context, text: String) {
+    fun onBackgroundClipboardCaptured(context: Context, text: String, sensitive: Boolean = false) {
         if (text.isBlank() || text == lastReceivedText || text == lastSentText) return
         if (!WebSocketUtil.isConnected()) return
 
@@ -194,24 +196,26 @@ object ClipboardSyncManager {
             } catch (_: Exception) {
                 false
             }
-            if (enabled) syncClipboardToDesktop(text)
+            if (enabled) syncClipboardToDesktop(text, sensitive)
         }
     }
 
     /**
      * Manually sync specific text (share target)
      */
-    fun syncTextToDesktop(text: String) {
+    fun syncTextToDesktop(text: String, sensitive: Boolean = false) {
         if (text.isBlank()) return
 
         try {
-            val clipboardJson = JsonUtil.createClipboardUpdateJson(text)
+            val clipboardJson = JsonUtil.createClipboardUpdateJson(text, sensitive)
 
             val success = WebSocketUtil.sendMessage(clipboardJson)
             if (success) {
-                Log.d(TAG, "Text shared to desktop: ${text.take(50)}...")
-                // Notify callback about sent clipboard
-                onClipboardSent?.invoke(text)
+                if (!sensitive) {
+                    Log.d(TAG, "Text shared to desktop: ${text.take(50)}...")
+                    // Notify callback about sent clipboard (history never keeps sensitive text)
+                    onClipboardSent?.invoke(text)
+                }
             } else {
                 Log.w(TAG, "Failed to share text to desktop")
             }
