@@ -43,6 +43,8 @@ class ClipboardAccessibilityService : AccessibilityService() {
         val pkg = event.packageName?.toString() ?: return
         if (pkg == packageName || isGameApp(pkg)) return
         if (!WebSocketUtil.isConnected()) return
+        // The Shizuku listener reads the clipboard directly; no need for the focus trick
+        if (com.sameerasw.airsync.shizuku.ShizukuClipboardBridge.isActive) return
         if (event.eventTime - lastEventTime < EVENT_DEBOUNCE_MS) return
 
         try {

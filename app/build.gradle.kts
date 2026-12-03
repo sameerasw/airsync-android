@@ -54,16 +54,23 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        aidl = true
     }
     compileSdkMinor = 1
 
     defaultConfig {
         targetSdk = 37
         buildConfigField("String", "MIN_MAC_APP_VERSION", "\"4.0.0\"")
+        // Unique per build so Shizuku restarts the clipboard user service after every update
+        buildConfigField("int", "SHIZUKU_SERVICE_VERSION", "${(System.currentTimeMillis() / 1000L % Int.MAX_VALUE).toInt()}")
     }
 }
 
 dependencies {
+    // Shizuku: background clipboard listener running with shell privileges
+    implementation("dev.rikka.shizuku:api:13.1.5")
+    implementation("dev.rikka.shizuku:provider:13.1.5")
+
     implementation(libs.exceptionreport)
 
     implementation(project(":island-sdk-compose"))

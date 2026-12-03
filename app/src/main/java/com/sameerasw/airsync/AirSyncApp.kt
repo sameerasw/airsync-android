@@ -24,6 +24,8 @@ class AirSyncApp : Application() {
 
         CrashNotificationHelper.createChannel(this)
 
+        com.sameerasw.airsync.shizuku.ShizukuClipboardBridge.init(this)
+
         bleConnectionManager = com.sameerasw.airsync.data.ble.BleConnectionManager(this)
         bleConnectionManager.start()
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
