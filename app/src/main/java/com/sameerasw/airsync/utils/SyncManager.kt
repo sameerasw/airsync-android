@@ -322,15 +322,19 @@ object SyncManager {
                     null
                 }
                 val deviceId = DeviceInfoUtil.getDeviceId(context)
+                // Named arguments: the 8th positional parameter is bleAuthToken, not the target IP.
+                val symmetricKey =
+                    ds.getLastConnectedDevice().first()?.symmetricKey ?: ""
                 val deviceInfoJson = JsonUtil.createDeviceInfoJson(
-                    deviceId,
-                    deviceName,
-                    localIp,
-                    port,
-                    version,
-                    wallpaperBase64,
-                    adbPorts,
-                    WebSocketUtil.currentIpAddress
+                    id = deviceId,
+                    name = deviceName,
+                    ipAddress = localIp,
+                    port = port,
+                    version = version,
+                    wallpaperBase64 = wallpaperBase64,
+                    adbPorts = adbPorts,
+                    bleAuthToken = com.sameerasw.airsync.data.ble.BleTransportBridge.deriveAuthToken(symmetricKey),
+                    targetIpAddress = WebSocketUtil.currentIpAddress
                 )
 
                 if (WebSocketUtil.sendMessage(deviceInfoJson)) {
