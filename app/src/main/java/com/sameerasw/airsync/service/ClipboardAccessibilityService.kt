@@ -53,7 +53,7 @@ class ClipboardAccessibilityService : AccessibilityService() {
 
                 AccessibilityEvent.TYPE_VIEW_CLICKED -> {
                     val text = "${event.contentDescription ?: ""} ${event.text.joinToString(" ")}"
-                    !isCopyright(text) && (sourceHasCopyAction(event) || matches(text, copyWords))
+                    !isCopyright(text) && isCopyClick(event, text)
                 }
 
                 AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
@@ -73,10 +73,13 @@ class ClipboardAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun sourceHasCopyAction(event: AccessibilityEvent): Boolean {
-        val source = event.source ?: return false
+    private fun isCopyClick(event: AccessibilityEvent, text: String): Boolean {
+        val source = event.source ?: return matches(text, copyWords)
         return try {
-            source.actionList.any { it.id == AccessibilityNodeInfo.ACTION_COPY }
+            // A tap into a text field is not a copy, although the field may offer ACTION_COPY
+            // while it holds text and its click event may carry that text
+            !source.isEditable &&
+                    (source.actionList.any { it.id == AccessibilityNodeInfo.ACTION_COPY } || matches(text, copyWords))
         } finally {
             if (Build.VERSION.SDK_INT < 34) {
                 @Suppress("DEPRECATION")
