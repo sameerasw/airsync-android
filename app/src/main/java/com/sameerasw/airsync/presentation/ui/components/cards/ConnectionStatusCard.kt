@@ -4,6 +4,10 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -54,7 +58,8 @@ fun ConnectionStatusCard(
     uiState: UiState,
     isPaused: Boolean = false,
     onTogglePause: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isMacLocked: Boolean = false
 ) {
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
 
@@ -88,13 +93,37 @@ fun ConnectionStatusCard(
             // 1) Device image at the top (only when connected)
             if (isConnected) {
                 val previewRes = DevicePreviewResolver.getPreviewRes(connectedDevice)
-                Image(
-                    painter = painterResource(id = previewRes),
-                    contentDescription = "Connected Mac preview",
+                Box(
                     modifier = Modifier.fillMaxWidth(0.75f),
-                    contentScale = ContentScale.Fit,
-                    colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.primary)
-                )
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        painter = painterResource(id = previewRes),
+                        contentDescription = "Connected Mac preview",
+                        modifier = Modifier.fillMaxWidth(),
+                        contentScale = ContentScale.Fit,
+                        colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.primary)
+                    )
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = isMacLocked,
+                        enter = fadeIn() + scaleIn(),
+                        exit = fadeOut() + scaleOut()
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.rounded_lock_24),
+                                contentDescription = stringResource(R.string.action_locked),
+                                modifier = Modifier
+                                    .padding(10.dp)
+                                    .size(24.dp),
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
+                }
             }
 
             // 2) Device info block (when connected)
