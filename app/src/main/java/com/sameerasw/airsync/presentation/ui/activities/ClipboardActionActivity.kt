@@ -51,6 +51,7 @@ import com.sameerasw.airsync.domain.model.ConnectedDevice
 import com.sameerasw.airsync.presentation.viewmodel.AirSyncViewModel
 import com.sameerasw.airsync.ui.theme.AirSyncTheme
 import com.sameerasw.airsync.utils.ClipboardSyncManager
+import com.sameerasw.airsync.utils.SyncControl
 import com.sameerasw.airsync.utils.ClipboardUtil
 import com.sameerasw.airsync.utils.ShortcutUtil
 import com.sameerasw.airsync.utils.WebSocketUtil
@@ -157,27 +158,14 @@ private fun ClipboardActionScreen(
                     }
 
                     ShortcutUtil.DASH_ACTION_PAUSE -> {
-                        val ds = DataStoreManager.getInstance(context)
-                        ds.setAppPaused(true)
-                        WebSocketUtil.stopAutoReconnect(context)
-                        WebSocketUtil.disconnect(context, manual = true)
-                        com.sameerasw.airsync.utils.discovery.DiscoveryOrchestrator.stop(context)
-                        com.sameerasw.airsync.service.AirSyncService.stop(context)
-                        ShortcutUtil.refreshShortcuts(context, false)
+                        SyncControl.pause(context)
                         uiState = ClipboardUiState.Success
                         delay(1200)
                         onFinished()
                     }
 
                     ShortcutUtil.DASH_ACTION_RESUME -> {
-                        val ds = DataStoreManager.getInstance(context)
-                        ds.setAppPaused(false)
-                        ds.setUserManuallyDisconnected(false)
-                        val isDiscovery = runBlocking { ds.getDeviceDiscoveryEnabled().first() }
-                        com.sameerasw.airsync.utils.discovery.DiscoveryOrchestrator.start(context, isDiscovery)
-                        com.sameerasw.airsync.service.AirSyncService.startScanning(context)
-                        WebSocketUtil.requestAutoReconnect(context)
-                        ShortcutUtil.refreshShortcuts(context, false)
+                        SyncControl.resume(context)
                         uiState = ClipboardUiState.Success
                         delay(1200)
                         onFinished()

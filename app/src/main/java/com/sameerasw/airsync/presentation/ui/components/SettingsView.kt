@@ -63,6 +63,7 @@ import com.sameerasw.airsync.presentation.ui.components.cards.MediaSyncCard
 import com.sameerasw.airsync.presentation.ui.components.cards.NotificationSyncCard
 import com.sameerasw.airsync.presentation.ui.components.cards.PermissionsCard
 import com.sameerasw.airsync.presentation.ui.components.cards.QuickSettingsTilesCard
+import com.sameerasw.airsync.presentation.ui.components.cards.ExternalControlCard
 import com.sameerasw.airsync.presentation.ui.components.cards.SmartspacerCard
 import com.sameerasw.airsync.presentation.ui.components.sheets.AppSelectionSheet
 import com.sameerasw.airsync.presentation.viewmodel.AirSyncViewModel
@@ -626,6 +627,8 @@ fun SettingsView(
                                     viewModel.setSmartspacerShowWhenDisconnected(enabled)
                                 }
                             )
+
+                            ExternalControlCard()
 
                             val isEssentialsInstalled = try {
                                 context.packageManager.getPackageInfo("com.sameerasw.essentials", 0)

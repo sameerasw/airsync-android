@@ -180,6 +180,14 @@ You can turn this off at any time in the Shizuku app by removing AirSync\'s acce
 
 By tapping "Agree and continue" you consent to this use.</string>
     <string name="permission_clipboard_shizuku_button">Agree and continue</string>
+    <string name="external_control_title">External control</string>
+    <string name="external_control_summary">Lets automation apps like Tasker pause and resume AirSync. Send com.sameerasw.airsync.action.PAUSE_SYNC or RESUME_SYNC to this app with an extra named token. Requests without the right token are ignored. Leave empty to turn it off.</string>
+    <string name="external_control_token_label">Token</string>
+    <string name="external_control_token_too_short">At least 8 characters</string>
+    <string name="external_control_generate">Generate token</string>
+    <string name="external_control_save">Save token</string>
+    <string name="external_control_token_saved">Token saved</string>
+    <string name="external_control_disabled">External control turned off</string>
     <string name="permission_clipboard_shizuku_start_hint">Start Shizuku, then come back to AirSync to finish</string>
     <string name="permission_clipboard_shizuku_manage_hint">Allow AirSync in the Shizuku app</string>
     <string-array name="clipboard_copy_words">
