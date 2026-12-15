@@ -1,5 +1,7 @@
 package com.sameerasw.airsync.utils
 
+import org.json.JSONObject
+
 object JsonUtil {
 
     /**
@@ -253,11 +255,9 @@ object JsonUtil {
      * Creates a JSON string for clipboard updates
      */
     fun createClipboardUpdateJson(text: String, sensitive: Boolean = false): String {
-        // Escape quotes and newlines in the text
-        val escapedText = text.replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r")
-        // "sensitive" is only present when true, so the format is unchanged for normal clips
-        val sensitiveField = if (sensitive) ""","sensitive":true""" else ""
-        return """{"type":"clipboardUpdate","data":{"text":"$escapedText"$sensitiveField}}"""
+        val data = JSONObject().put("text", text)
+        if (sensitive) data.put("sensitive", true)
+        return JSONObject().put("type", "clipboardUpdate").put("data", data).toString()
     }
 
     /**

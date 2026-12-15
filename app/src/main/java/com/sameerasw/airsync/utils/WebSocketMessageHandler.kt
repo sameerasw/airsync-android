@@ -97,7 +97,9 @@ object WebSocketMessageHandler {
                 }
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Error handling incoming message: ${e.message}")
+            // Parse errors quote the payload, which may be a sensitive clip
+            val detail = if (json.contains("\"sensitive\"")) e.javaClass.simpleName else e.message
+            Log.e(TAG, "Error handling incoming message: $detail")
         }
     }
 

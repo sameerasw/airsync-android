@@ -5,11 +5,18 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.PersistableBundle
 import android.util.Log
 
 object ClipboardUtil {
     private const val TAG = "ClipboardUtil"
+    private const val CLIP_LABEL = "AirSync"
+    private const val SENSITIVE_CLIP_LIFETIME_MS = 90_000L
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var clearSensitiveRunnable: Runnable? = null
 
     // ClipDescription.EXTRA_IS_SENSITIVE exists from API 33; apps and keyboards already set the
     // same string key on older versions.
@@ -72,19 +79,42 @@ object ClipboardUtil {
         return try {
             val clipboardManager =
                 context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            val clipData = ClipData.newPlainText("AirSync", text)
+            val clipData = ClipData.newPlainText(CLIP_LABEL, text)
             if (sensitive) {
                 clipData.description.extras = PersistableBundle().apply {
                     putBoolean(EXTRA_IS_SENSITIVE, true)
                 }
             }
             clipboardManager.setPrimaryClip(clipData)
-            if (!sensitive) Log.d(TAG, "Text set to clipboard: ${text.take(50)}...")
+            if (sensitive) {
+                scheduleSensitiveClear(context.applicationContext)
+            } else {
+                Log.d(TAG, "Text set to clipboard: ${text.take(50)}...")
+            }
             true
         } catch (e: Exception) {
             Log.e(TAG, "Error setting clipboard text: ${e.message}")
             false
         }
+    }
+
+    // Best effort: lost if the process dies before it fires
+    private fun scheduleSensitiveClear(appContext: Context) {
+        clearSensitiveRunnable?.let { mainHandler.removeCallbacks(it) }
+        val task = Runnable {
+            try {
+                val clipboardManager =
+                    appContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                val description = clipboardManager.primaryClipDescription
+                if (isSensitive(description) && description?.label == CLIP_LABEL) {
+                    clipboardManager.clearPrimaryClip()
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Error clearing sensitive clipboard: ${e.message}")
+            }
+        }
+        clearSensitiveRunnable = task
+        mainHandler.postDelayed(task, SENSITIVE_CLIP_LIFETIME_MS)
     }
 
     /**

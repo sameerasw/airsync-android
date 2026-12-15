@@ -203,24 +203,25 @@ object ClipboardSyncManager {
     /**
      * Manually sync specific text (share target)
      */
-    fun syncTextToDesktop(text: String, sensitive: Boolean = false) {
-        if (text.isBlank()) return
+    fun syncTextToDesktop(text: String, sensitive: Boolean = false): Boolean {
+        if (text.isBlank()) return false
 
-        try {
+        return try {
             val clipboardJson = JsonUtil.createClipboardUpdateJson(text, sensitive)
 
             val success = WebSocketUtil.sendMessage(clipboardJson)
             if (success) {
                 if (!sensitive) {
                     Log.d(TAG, "Text shared to desktop: ${text.take(50)}...")
-                    // Notify callback about sent clipboard (history never keeps sensitive text)
                     onClipboardSent?.invoke(text)
                 }
             } else {
                 Log.w(TAG, "Failed to share text to desktop")
             }
+            success
         } catch (e: Exception) {
             Log.e(TAG, "Error sharing text to desktop: ${e.message}")
+            false
         }
     }
 }
