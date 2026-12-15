@@ -10,80 +10,109 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
 import android.provider.MediaStore
+import android.util.Base64
 import android.util.Size
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Videocam
-import androidx.compose.runtime.mutableIntStateOf
-import com.sameerasw.airsync.presentation.ui.components.AirSyncFloatingToolbar
-import com.sameerasw.airsync.presentation.ui.models.AirSyncTab
-import com.sameerasw.airsync.presentation.ui.modifiers.BlurDirection
-import com.sameerasw.airsync.presentation.ui.modifiers.progressiveBlur
-import android.util.Base64
-import androidx.lifecycle.lifecycleScope
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.VectorConverter
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.zIndex
-import java.io.ByteArrayOutputStream
-import kotlinx.coroutines.launch
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateMap
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import androidx.lifecycle.lifecycleScope
 import com.sameerasw.airsync.R
+import com.sameerasw.airsync.presentation.ui.components.AirSyncFloatingToolbar
+import com.sameerasw.airsync.presentation.ui.models.AirSyncTab
+import com.sameerasw.airsync.presentation.ui.modifiers.BlurDirection
+import com.sameerasw.airsync.presentation.ui.modifiers.progressiveBlur
 import com.sameerasw.airsync.ui.theme.AirSyncTheme
 import com.sameerasw.airsync.utils.HapticUtil
 import com.sameerasw.airsync.utils.JsonUtil
 import com.sameerasw.airsync.utils.WebSocketUtil
+import java.io.ByteArrayOutputStream
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
+import java.time.format.TextStyle
+import java.time.temporal.WeekFields
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -91,6 +120,7 @@ import kotlinx.coroutines.withContext
  * A long press announces the file to the Mac so it can start a native drag once the pointer
  * leaves the mirror window.
  */
+@OptIn(ExperimentalSharedTransitionApi::class)
 class MirrorMediaGridActivity : ComponentActivity() {
 
     private data class MediaItem(
@@ -98,8 +128,14 @@ class MirrorMediaGridActivity : ComponentActivity() {
         val path: String,
         val name: String,
         val mime: String,
-        val isVideo: Boolean
+        val isVideo: Boolean,
+        val timeMillis: Long
     )
+
+    private sealed interface GridEntry {
+        data class Header(val label: String) : GridEntry
+        data class Media(val item: MediaItem) : GridEntry
+    }
 
     private val closeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -127,60 +163,6 @@ class MirrorMediaGridActivity : ComponentActivity() {
         }
     }
 
-    @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
-    @Composable
-    private fun MediaScreen(items: List<MediaItem>) {
-        val density = LocalDensity.current
-        var selectedTab by remember { mutableIntStateOf(0) }
-        val tabs = remember {
-            listOf(
-                AirSyncTab(R.string.tab_media_all, Icons.Rounded.PhotoLibrary, 0),
-                AirSyncTab(R.string.tab_media_photos, Icons.Rounded.Image, 1),
-                AirSyncTab(R.string.tab_media_videos, Icons.Rounded.Videocam, 2)
-            )
-        }
-        val visibleItems = remember(items, selectedTab) {
-            when (selectedTab) {
-                1 -> items.filterNot { it.isVideo }
-                2 -> items.filter { it.isVideo }
-                else -> items
-            }
-        }
-        val statusBarPx = with(density) { WindowInsets.statusBars.asPaddingValues().calculateTopPadding().toPx() }
-        val bottomBlurPx = with(density) { 180.dp.toPx() }
-
-        Box(modifier = Modifier.fillMaxSize()) {
-            if (visibleItems.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(stringResource(R.string.mirror_media_grid_empty))
-                }
-            } else {
-                MediaGrid(
-                    items = visibleItems,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .progressiveBlur(blurRadius = 40f, height = statusBarPx * 1.15f, direction = BlurDirection.TOP)
-                        .progressiveBlur(blurRadius = 40f, height = bottomBlurPx, direction = BlurDirection.BOTTOM)
-                )
-            }
-
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
-                    .zIndex(2f),
-                contentAlignment = Alignment.BottomCenter
-            ) {
-                AirSyncFloatingToolbar(
-                    currentPage = selectedTab,
-                    tabs = tabs,
-                    onTabSelected = { selectedTab = it }
-                )
-            }
-        }
-    }
-
     private fun registerCloseReceiver() {
         registerReceiver(
             closeReceiver,
@@ -201,10 +183,102 @@ class MirrorMediaGridActivity : ComponentActivity() {
         const val ACTION_CLOSE = "com.sameerasw.airsync.action.CLOSE_MEDIA_GRID"
     }
 
+    @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
     @Composable
-    private fun MediaGrid(items: List<MediaItem>, modifier: Modifier) {
+    private fun MediaScreen(items: List<MediaItem>) {
+        val context = LocalContext.current
+        val density = LocalDensity.current
+        var selectedTab by remember { mutableIntStateOf(0) }
+        var expanded by remember { mutableStateOf<MediaItem?>(null) }
+        val gridState = rememberLazyGridState()
+        val thumbnails = remember { mutableStateMapOf<Uri, Bitmap>() }
+
+        val tabs = remember {
+            listOf(
+                AirSyncTab(R.string.tab_media_all, Icons.Rounded.PhotoLibrary, 0),
+                AirSyncTab(R.string.tab_media_photos, Icons.Rounded.Image, 1),
+                AirSyncTab(R.string.tab_media_videos, Icons.Rounded.Videocam, 2)
+            )
+        }
+        val entries = remember(items, selectedTab) {
+            val visible = when (selectedTab) {
+                1 -> items.filterNot { it.isVideo }
+                2 -> items.filter { it.isVideo }
+                else -> items
+            }
+            groupByTime(context, visible)
+        }
+        val statusBarPx = with(density) { WindowInsets.statusBars.asPaddingValues().calculateTopPadding().toPx() }
+        val bottomBlurPx = with(density) { 180.dp.toPx() }
+
+        LaunchedEffect(selectedTab) { gridState.scrollToItem(0) }
+
+        SharedTransitionLayout {
+            AnimatedContent(targetState = expanded, label = "media_expand") { current ->
+                Box(modifier = Modifier.fillMaxSize()) {
+                    if (current == null) {
+                        if (entries.isEmpty()) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text(stringResource(R.string.mirror_media_grid_empty))
+                            }
+                        } else {
+                            MediaGrid(
+                                entries = entries,
+                                state = gridState,
+                                thumbnails = thumbnails,
+                                showVideoBadge = selectedTab == 0,
+                                sharedScope = this@SharedTransitionLayout,
+                                animatedScope = this@AnimatedContent,
+                                onOpen = { expanded = it },
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .progressiveBlur(blurRadius = 40f, height = statusBarPx * 1.15f, direction = BlurDirection.TOP)
+                                    .progressiveBlur(blurRadius = 40f, height = bottomBlurPx, direction = BlurDirection.BOTTOM)
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
+                                .zIndex(2f),
+                            contentAlignment = Alignment.BottomCenter
+                        ) {
+                            AirSyncFloatingToolbar(
+                                currentPage = selectedTab,
+                                tabs = tabs,
+                                onTabSelected = { selectedTab = it }
+                            )
+                        }
+                    } else {
+                        FullScreenMedia(
+                            item = current,
+                            thumbnails = thumbnails,
+                            sharedScope = this@SharedTransitionLayout,
+                            animatedScope = this@AnimatedContent,
+                            onClose = { expanded = null }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun MediaGrid(
+        entries: List<GridEntry>,
+        state: LazyGridState,
+        thumbnails: SnapshotStateMap<Uri, Bitmap>,
+        showVideoBadge: Boolean,
+        sharedScope: SharedTransitionScope,
+        animatedScope: AnimatedVisibilityScope,
+        onOpen: (MediaItem) -> Unit,
+        modifier: Modifier
+    ) {
         val insets = WindowInsets.systemBars.asPaddingValues()
         LazyVerticalGrid(
+            state = state,
             columns = GridCells.Adaptive(minSize = 96.dp),
             contentPadding = PaddingValues(
                 start = 4.dp,
@@ -214,14 +288,50 @@ class MirrorMediaGridActivity : ComponentActivity() {
             ),
             modifier = modifier
         ) {
-            items(items, key = { it.uri.toString() }) { item ->
-                MediaCell(item)
+            items(
+                items = entries,
+                key = {
+                    when (it) {
+                        is GridEntry.Header -> "header_${it.label}"
+                        is GridEntry.Media -> it.item.uri.toString()
+                    }
+                },
+                span = {
+                    when (it) {
+                        is GridEntry.Header -> GridItemSpan(maxLineSpan)
+                        is GridEntry.Media -> GridItemSpan(1)
+                    }
+                }
+            ) { entry ->
+                when (entry) {
+                    is GridEntry.Header -> Text(
+                        text = entry.label,
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(start = 8.dp, top = 16.dp, bottom = 6.dp)
+                    )
+
+                    is GridEntry.Media -> MediaCell(
+                        item = entry.item,
+                        thumbnails = thumbnails,
+                        showVideoBadge = showVideoBadge,
+                        sharedScope = sharedScope,
+                        animatedScope = animatedScope,
+                        onOpen = onOpen
+                    )
+                }
             }
         }
     }
 
     @Composable
-    private fun MediaCell(item: MediaItem) {
+    private fun MediaCell(
+        item: MediaItem,
+        thumbnails: SnapshotStateMap<Uri, Bitmap>,
+        showVideoBadge: Boolean,
+        sharedScope: SharedTransitionScope,
+        animatedScope: AnimatedVisibilityScope,
+        onOpen: (MediaItem) -> Unit
+    ) {
         val context = LocalContext.current
         val haptics = LocalHapticFeedback.current
         val scope = rememberCoroutineScope()
@@ -236,11 +346,14 @@ class MirrorMediaGridActivity : ComponentActivity() {
         var cellWidth by remember { mutableFloatStateOf(1f) }
         var pointerInRoot by remember { mutableStateOf(Offset.Zero) }
 
-        val bitmap by produceState<Bitmap?>(null, item.uri) {
-            value = withContext(Dispatchers.IO) {
-                runCatching { context.contentResolver.loadThumbnail(item.uri, Size(320, 320), null) }.getOrNull()
+        LaunchedEffect(item.uri) {
+            if (thumbnails[item.uri] == null) {
+                withContext(Dispatchers.IO) {
+                    runCatching { context.contentResolver.loadThumbnail(item.uri, Size(320, 320), null) }.getOrNull()
+                }?.let { thumbnails[item.uri] = it }
             }
         }
+        val bitmap = thumbnails[item.uri]
 
         val lift = spring<Float>(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium)
 
@@ -254,6 +367,9 @@ class MirrorMediaGridActivity : ComponentActivity() {
                     cellWidth = it.size.width.toFloat()
                 }
                 .pointerInput(item.uri) {
+                    detectTapGestures(onTap = { onOpen(item) })
+                }
+                .pointerInput(item.uri, "drag") {
                     detectDragGesturesAfterLongPress(
                         onDragStart = { start ->
                             pointerInRoot = cellPosition + start
@@ -311,15 +427,131 @@ class MirrorMediaGridActivity : ComponentActivity() {
                 }
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
         ) {
-            bitmap?.let {
-                Image(
-                    bitmap = remember(it) { it.asImageBitmap() },
-                    contentDescription = item.name,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
+            with(sharedScope) {
+                bitmap?.let {
+                    Image(
+                        bitmap = remember(it) { it.asImageBitmap() },
+                        contentDescription = item.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .sharedBounds(
+                                sharedContentState = rememberSharedContentState(key = item.uri.toString()),
+                                animatedVisibilityScope = animatedScope
+                            )
+                    )
+                }
+            }
+            if (item.isVideo && showVideoBadge) {
+                Icon(
+                    imageVector = Icons.Rounded.Videocam,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.45f))
+                        .padding(3.dp)
+                        .size(14.dp)
                 )
             }
         }
+    }
+
+    @Composable
+    private fun FullScreenMedia(
+        item: MediaItem,
+        thumbnails: SnapshotStateMap<Uri, Bitmap>,
+        sharedScope: SharedTransitionScope,
+        animatedScope: AnimatedVisibilityScope,
+        onClose: () -> Unit
+    ) {
+        val context = LocalContext.current
+        val preview = thumbnails[item.uri]
+        val large = produceState<Bitmap?>(null, item.uri) {
+            value = withContext(Dispatchers.IO) {
+                runCatching { context.contentResolver.loadThumbnail(item.uri, Size(1440, 1440), null) }.getOrNull()
+            }
+        }.value
+        val shown = large ?: preview
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onClose
+                )
+        ) {
+            with(sharedScope) {
+                shown?.let {
+                    Image(
+                        bitmap = remember(it) { it.asImageBitmap() },
+                        contentDescription = item.name,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .sharedBounds(
+                                sharedContentState = rememberSharedContentState(key = item.uri.toString()),
+                                animatedVisibilityScope = animatedScope
+                            )
+                    )
+                }
+            }
+            AnimatedVisibility(
+                visible = item.isVideo,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.align(Alignment.Center)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Videocam,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.45f))
+                        .padding(14.dp)
+                        .size(32.dp)
+                )
+            }
+        }
+    }
+
+    private fun groupByTime(context: Context, items: List<MediaItem>): List<GridEntry> {
+        val zone = ZoneId.systemDefault()
+        val locale = Locale.getDefault()
+        val today = LocalDate.now(zone)
+        val weekDay = WeekFields.of(locale).dayOfWeek()
+        val thisWeekStart = today.with(weekDay, 1)
+        val lastWeekStart = thisWeekStart.minusWeeks(1)
+
+        fun label(date: LocalDate): String = when {
+            date == today -> context.getString(R.string.media_group_today)
+            date == today.minusDays(1) -> context.getString(R.string.media_group_yesterday)
+            !date.isBefore(thisWeekStart) -> context.getString(R.string.media_group_this_week)
+            !date.isBefore(lastWeekStart) -> context.getString(R.string.media_group_last_week)
+            else -> {
+                val month = YearMonth.from(date)
+                val name = month.month.getDisplayName(TextStyle.FULL_STANDALONE, locale)
+                if (month.year == today.year) name else "$name ${month.year}"
+            }
+        }
+
+        val result = mutableListOf<GridEntry>()
+        var currentLabel: String? = null
+        items.sortedByDescending { it.timeMillis }.forEach { item ->
+            val itemLabel = label(Instant.ofEpochMilli(item.timeMillis).atZone(zone).toLocalDate())
+            if (itemLabel != currentLabel) {
+                result += GridEntry.Header(itemLabel)
+                currentLabel = itemLabel
+            }
+            result += GridEntry.Media(item)
+        }
+        return result
     }
 
     private fun encodeThumbnail(source: Bitmap?): String {
@@ -339,7 +571,9 @@ class MirrorMediaGridActivity : ComponentActivity() {
             MediaStore.Files.FileColumns.DISPLAY_NAME,
             MediaStore.Files.FileColumns.MIME_TYPE,
             MediaStore.Files.FileColumns.MEDIA_TYPE,
-            MediaStore.Files.FileColumns.DATA
+            MediaStore.Files.FileColumns.DATA,
+            MediaStore.Files.FileColumns.DATE_TAKEN,
+            MediaStore.Files.FileColumns.DATE_ADDED
         )
         val args = Bundle().apply {
             putString(
@@ -373,12 +607,15 @@ class MirrorMediaGridActivity : ComponentActivity() {
                     val base = if (isVideo) MediaStore.Video.Media.EXTERNAL_CONTENT_URI
                     else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
                     val path = cursor.getString(4) ?: continue
+                    val taken = cursor.getLong(5)
+                    val added = cursor.getLong(6) * 1000
                     result += MediaItem(
                         uri = ContentUris.withAppendedId(base, id),
                         path = path,
                         name = cursor.getString(1) ?: path.substringAfterLast('/'),
                         mime = cursor.getString(2) ?: "application/octet-stream",
-                        isVideo = isVideo
+                        isVideo = isVideo,
+                        timeMillis = if (taken > 0) taken else added
                     )
                 }
             }

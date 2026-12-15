@@ -180,5 +180,9 @@ By tapping "Agree and open settings" you consent to this use.</string>
     <string name="tab_media_all">Media</string>
     <string name="tab_media_photos">Photos</string>
     <string name="tab_media_videos">Videos</string>
+    <string name="media_group_today">Today</string>
+    <string name="media_group_yesterday">Yesterday</string>
+    <string name="media_group_this_week">This week</string>
+    <string name="media_group_last_week">Last week</string>
     <string name="mirror_media_grid_empty">No recent photos or videos</string>
 </resources>
