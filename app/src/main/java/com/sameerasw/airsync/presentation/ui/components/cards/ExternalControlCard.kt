@@ -16,21 +16,23 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sameerasw.airsync.R
 import com.sameerasw.airsync.data.local.DataStoreManager
@@ -40,6 +42,8 @@ import com.sameerasw.airsync.utils.HapticUtil
 import com.sameerasw.airsync.utils.SyncControlReceiver
 import kotlinx.coroutines.launch
 import java.util.UUID
+
+private const val TOKEN_DOTS = 16
 
 private fun newToken() = UUID.randomUUID().toString().replace("-", "")
 
@@ -51,6 +55,7 @@ fun ExternalControlCard(modifier: Modifier = Modifier) {
     val dataStore = remember { DataStoreManager.getInstance(context) }
     val enabled by dataStore.getExternalControlEnabled().collectAsState(initial = false)
     val token by dataStore.getExternalControlToken().collectAsState(initial = "")
+    var tokenVisible by remember { mutableStateOf(false) }
 
     LaunchedEffect(enabled, token) {
         if (enabled && token.isBlank()) dataStore.setExternalControlToken(newToken())
@@ -125,15 +130,23 @@ fun ExternalControlCard(modifier: Modifier = Modifier) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    OutlinedTextField(
-                        value = token,
-                        onValueChange = {},
+                    Surface(
+                        onClick = {
+                            HapticUtil.performClick(haptics)
+                            tokenVisible = !tokenVisible
+                        },
                         modifier = Modifier.weight(1f),
-                        label = { Text(stringResource(R.string.external_control_token_label)) },
-                        singleLine = true,
-                        readOnly = true,
-                        visualTransformation = PasswordVisualTransformation()
-                    )
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest
+                    ) {
+                        Text(
+                            text = if (tokenVisible) token else "•".repeat(TOKEN_DOTS),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     IconButton(onClick = {
                         HapticUtil.performClick(haptics)
                         scope.launch { dataStore.setExternalControlToken(newToken()) }

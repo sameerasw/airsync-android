@@ -182,7 +182,6 @@ By tapping "Agree and continue" you consent to this use.</string>
     <string name="permission_clipboard_shizuku_button">Agree and continue</string>
     <string name="external_control_title">External control</string>
     <string name="external_control_summary">Lets automation apps like Tasker pause and resume AirSync with a broadcast that carries the token below.</string>
-    <string name="external_control_token_label">Token</string>
     <string name="external_control_refresh">Generate a new token</string>
     <string name="external_control_copy_token">Copy token</string>
     <string name="external_control_copy_command">Copy shell command</string>
