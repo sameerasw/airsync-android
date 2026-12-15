@@ -38,4 +38,9 @@
 # Shizuku clipboard user service (instantiated by name in a shell-uid process)
 -keep class com.sameerasw.airsync.shizuku.** { *; }
 -keep class android.content.IOnPrimaryClipChangedListener** { *; }
-
+# Strip debug/verbose logging from release builds: these logs include full message payloads
+# (clipboard text, notification content) and run on every sync message.
+-assumenosideeffects class android.util.Log {
+    public static int d(...);
+    public static int v(...);
+}
