@@ -213,9 +213,19 @@ private fun ClipboardActionScreen(
                         val textToSync = sharedText ?: ClipboardUtil.getClipboardText(context)
 
                         if (!textToSync.isNullOrEmpty()) {
-                            ClipboardSyncManager.syncTextToDesktop(textToSync)
-                            uiState = ClipboardUiState.Success
-                            delay(1200)
+                            // Shared text has no clip to inspect; only a clipboard read can be sensitive
+                            val sensitive = sharedText == null &&
+                                    ClipboardUtil.isPrimaryClipSensitive(context)
+                            val sent = ClipboardSyncManager.syncTextToDesktop(textToSync, sensitive)
+                            if (sent) {
+                                uiState = ClipboardUiState.Success
+                                delay(1200)
+                            } else {
+                                uiState = ClipboardUiState.Error(
+                                    context.getString(R.string.failed_to_send_clipboard)
+                                )
+                                delay(1500)
+                            }
                             onFinished()
                         } else {
                             uiState = ClipboardUiState.Error(

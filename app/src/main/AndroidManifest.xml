@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
@@ -172,6 +173,15 @@
 
         <!-- Permissions Activity -->
         <activity
+            android:name=".presentation.ui.activities.MirrorMediaGridActivity"
+            android:enableOnBackInvokedCallback="true"
+            android:exported="true"
+            android:permission="android.permission.DUMP"
+            android:excludeFromRecents="true"
+            android:label="@string/mirror_media_grid_title"
+            android:theme="@style/Theme.AirSync" />
+
+        <activity
             android:name=".presentation.ui.activities.PermissionsActivity"
             android:exported="false"
             android:label="Permissions"
@@ -312,6 +322,25 @@
             </intent-filter>
         </receiver>
 
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.clipfiles"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/clipboard_file_paths" />
+        </provider>
+
+        <receiver
+            android:name=".utils.ClipboardFileReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="com.sameerasw.airsync.action.SET_CLIPBOARD_FILE" />
+            </intent-filter>
+        </receiver>
+
         <receiver
             android:name=".utils.EssentialsRequestReceiver"
             android:exported="true"
@@ -338,6 +367,14 @@
             android:excludeFromRecents="true"
             android:taskAffinity="" />
 
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
     </application>
 
 
@@ -348,6 +385,7 @@
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
 
+        <package android:name="moe.shizuku.privileged.api" />
         <package android:name="com.google.ar.lens" />
         <package android:name="com.sameerasw.essentials" />
     </queries>
