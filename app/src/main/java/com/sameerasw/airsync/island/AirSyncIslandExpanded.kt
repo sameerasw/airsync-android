@@ -145,7 +145,14 @@ fun AirSyncIslandExpanded(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (state.connected) {
-                    ActionButton(R.drawable.rounded_lock_24, stringResource(R.string.action_lock_screen), Color.White, onLock, Modifier.weight(1f))
+                    ActionButton(
+                        R.drawable.rounded_lock_24,
+                        stringResource(if (state.macLocked) R.string.action_locked else R.string.action_lock_screen),
+                        if (state.macLocked) Color.White.copy(alpha = 0.38f) else Color.White,
+                        onLock,
+                        Modifier.weight(1f),
+                        enabled = !state.macLocked,
+                    )
                     ActionButton(
                         R.drawable.rounded_screenshot_monitor_24,
                         stringResource(R.string.action_screensaver),
@@ -164,12 +171,12 @@ fun AirSyncIslandExpanded(
 }
 
 @Composable
-private fun ActionButton(icon: Int, label: String, tint: Color, onClick: () -> Unit, modifier: Modifier) {
+private fun ActionButton(icon: Int, label: String, tint: Color, onClick: () -> Unit, modifier: Modifier, enabled: Boolean = true) {
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(20.dp))
             .background(ButtonBackground)
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(vertical = 12.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

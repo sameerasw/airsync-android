@@ -10,4 +10,5 @@ data class AirSyncIslandState(
     val isCharging: Boolean = false,
     val showBattery: Boolean = true,
     val showWhenDisconnected: Boolean = true,
+    val macLocked: Boolean = false,
 )

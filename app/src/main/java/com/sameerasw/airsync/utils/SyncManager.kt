@@ -50,6 +50,8 @@ object SyncManager {
                         )
                     }
 
+                    LockStateMonitor.publish(context)
+
                     // Check if sync is needed (either via WebSocket or BLE)
                     if (WebSocketUtil.isConnected() || com.sameerasw.airsync.data.ble.BleGattServer.isAnyAuthenticated()) {
                         val dataStoreManager = DataStoreManager(context)
@@ -217,7 +219,8 @@ object SyncManager {
                     wallpaperBase64 = null,
                     adbPorts = adbPorts,
                     bleAuthToken = bleAuthToken,
-                    targetIpAddress = WebSocketUtil.currentIpAddress
+                    targetIpAddress = WebSocketUtil.currentIpAddress,
+                    isLocked = LockStateMonitor.stateForSync(context)
                 )
                 if (WebSocketUtil.sendMessage(liteDeviceInfoJson)) {
                     Log.d(TAG, "Lite device info sent to trigger macInfo (BLE token included)")
@@ -249,7 +252,8 @@ object SyncManager {
                             wallpaperBase64 = wallpaperBase64,
                             adbPorts = currentAdbPorts,
                             bleAuthToken = bleAuthToken,
-                            targetIpAddress = WebSocketUtil.currentIpAddress
+                            targetIpAddress = WebSocketUtil.currentIpAddress,
+                            isLocked = LockStateMonitor.stateForSync(context)
                         )
                         if (WebSocketUtil.sendMessage(fullDeviceInfoJson)) {
                             Log.d(
@@ -330,7 +334,8 @@ object SyncManager {
                     version,
                     wallpaperBase64,
                     adbPorts,
-                    WebSocketUtil.currentIpAddress
+                    targetIpAddress = WebSocketUtil.currentIpAddress,
+                    isLocked = LockStateMonitor.stateForSync(context)
                 )
 
                 if (WebSocketUtil.sendMessage(deviceInfoJson)) {

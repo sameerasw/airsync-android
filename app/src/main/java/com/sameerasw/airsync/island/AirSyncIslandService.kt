@@ -40,10 +40,11 @@ class AirSyncIslandService : ComposeIslandProviderService() {
             ) { showBattery, showDisconnected -> showBattery to showDisconnected }
             combine(
                 MacDeviceStatusManager.macDeviceStatus,
+                MacDeviceStatusManager.isMacLocked,
                 WebSocketUtil.connectionState,
                 store.getLastConnectedDevice(),
                 prefs,
-            ) { status, socketConnected, device, (showBattery, showDisconnected) ->
+            ) { status, macLocked, socketConnected, device, (showBattery, showDisconnected) ->
                 val statusName = status?.name?.takeIf { it.isNotBlank() && it != "Unknown" }
                 AirSyncIslandState(
                     connected = socketConnected || WebSocketUtil.isConnected(),
@@ -55,6 +56,7 @@ class AirSyncIslandService : ComposeIslandProviderService() {
                     isCharging = status?.battery?.isCharging ?: false,
                     showBattery = showBattery,
                     showWhenDisconnected = showDisconnected,
+                    macLocked = macLocked,
                 )
             }.distinctUntilChanged().collect { next ->
                 state.value = next
