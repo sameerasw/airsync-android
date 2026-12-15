@@ -1,5 +1,6 @@
 package com.sameerasw.airsync.presentation.ui.screens
 
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -35,6 +36,9 @@ import com.sameerasw.airsync.R
 import com.sameerasw.airsync.presentation.ui.components.RoundedCardContainer
 import com.sameerasw.airsync.presentation.ui.components.dialogs.PermissionExplanationDialog
 import com.sameerasw.airsync.presentation.ui.components.dialogs.PermissionType
+import com.sameerasw.airsync.shizuku.ShizukuClipboardBridge
+import com.sameerasw.airsync.shizuku.ShizukuHelper
+import com.sameerasw.airsync.shizuku.ShizukuStatus
 import com.sameerasw.airsync.utils.HapticUtil
 import com.sameerasw.airsync.utils.PermissionUtil
 
@@ -256,6 +260,17 @@ fun PermissionsScreen(
                                     )
                                 }
 
+                                PermissionUtil.SHIZUKU_CLIPBOARD -> {
+                                    PermissionButton(
+                                        permissionName = stringResource(R.string.permission_clipboard_shizuku_title),
+                                        description = stringResource(R.string.permission_clipboard_shizuku_desc),
+                                        onExplainClick = {
+                                            showDialog = PermissionType.CLIPBOARD_SHIZUKU
+                                        },
+                                        isCritical = false
+                                    )
+                                }
+
                                 "Background Clipboard Sync" -> {
                                     PermissionButton(
                                         permissionName = stringResource(R.string.permission_clipboard_a11y_title),
@@ -325,6 +340,34 @@ fun PermissionsScreen(
 
                     PermissionType.CLIPBOARD_ACCESSIBILITY -> {
                         PermissionUtil.openAccessibilitySettings(context)
+                    }
+
+                    PermissionType.CLIPBOARD_SHIZUKU -> {
+                        ShizukuClipboardBridge.onUserConsented()
+                        when (ShizukuHelper.getStatus(context)) {
+                            ShizukuStatus.NOT_INSTALLED -> ShizukuHelper.openInstallPage(context)
+                            ShizukuStatus.NOT_RUNNING -> {
+                                Toast.makeText(
+                                    context,
+                                    R.string.permission_clipboard_shizuku_start_hint,
+                                    Toast.LENGTH_LONG
+                                ).show()
+                                ShizukuHelper.openShizukuApp(context)
+                            }
+
+                            ShizukuStatus.PERMISSION_NEEDED -> {
+                                if (!ShizukuHelper.requestPermission()) {
+                                    Toast.makeText(
+                                        context,
+                                        R.string.permission_clipboard_shizuku_manage_hint,
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                    ShizukuHelper.openShizukuApp(context)
+                                }
+                            }
+
+                            ShizukuStatus.READY -> Unit
+                        }
                     }
                 }
             }

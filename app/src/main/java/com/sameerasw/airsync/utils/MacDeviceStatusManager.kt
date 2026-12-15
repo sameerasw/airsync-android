@@ -25,6 +25,13 @@ object MacDeviceStatusManager {
     private val _macDeviceStatus = MutableStateFlow<MacDeviceStatus?>(null)
     val macDeviceStatus: StateFlow<MacDeviceStatus?> = _macDeviceStatus.asStateFlow()
 
+    private val _isMacLocked = MutableStateFlow(false)
+    val isMacLocked: StateFlow<Boolean> = _isMacLocked.asStateFlow()
+
+    fun setMacLocked(isLocked: Boolean) {
+        _isMacLocked.value = isLocked
+    }
+
     private val _albumArt = MutableStateFlow<Bitmap?>(null)
     val albumArt: StateFlow<Bitmap?> = _albumArt.asStateFlow()
 
@@ -315,6 +322,7 @@ object MacDeviceStatusManager {
         try {
             _albumArt.value = null
             _macDeviceStatus.value = null
+            _isMacLocked.value = false
             Log.d(TAG, "Mac device status cleaned up")
 
             // If context is provided, broadcast disconnection to Essentials

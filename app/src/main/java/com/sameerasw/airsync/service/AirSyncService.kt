@@ -65,6 +65,7 @@ class AirSyncService : Service() {
         Log.d(TAG, "AirSyncService created")
         createNotificationChannel()
         MacDeviceStatusManager.startMonitoring(this)
+        com.sameerasw.airsync.utils.LockStateMonitor.start(this)
         registerNetworkCallback()
         WebSocketUtil.registerConnectionStatusListener(connectionStatusListener)
 
@@ -378,6 +379,7 @@ class AirSyncService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        com.sameerasw.airsync.utils.LockStateMonitor.stop(this)
         Log.d(TAG, "AirSyncService destroyed")
         serviceInstance = null
         WebSocketUtil.unregisterConnectionStatusListener(connectionStatusListener)

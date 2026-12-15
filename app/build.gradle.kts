@@ -33,6 +33,15 @@ android {
 //           }
 //        end
 
+        debug {
+            // A fresh service version per debug build makes Shizuku restart the user service after a reinstall
+            buildConfigField(
+                "int",
+                "SHIZUKU_SERVICE_VERSION",
+                "${(System.currentTimeMillis() / 1000L % Int.MAX_VALUE).toInt()}"
+            )
+        }
+
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -54,16 +63,21 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        aidl = true
     }
     compileSdkMinor = 1
 
     defaultConfig {
         targetSdk = 37
         buildConfigField("String", "MIN_MAC_APP_VERSION", "\"4.0.0\"")
+        buildConfigField("int", "SHIZUKU_SERVICE_VERSION", "$versionCode")
     }
 }
 
 dependencies {
+    implementation(libs.shizuku.api)
+    implementation(libs.shizuku.provider)
+
     implementation(libs.exceptionreport)
 
     implementation(project(":island-sdk-compose"))
@@ -87,6 +101,8 @@ dependencies {
     implementation("androidx.core:core-splashscreen:1.0.1")
 
     implementation("androidx.compose.material3:material3:1.5.0-alpha10")
+    // Pins compile to the animation version that ends up on the runtime classpath (shared transitions are not ABI-stable)
+    implementation("androidx.compose.animation:animation:1.11.4")
     implementation("androidx.compose.material:material-icons-core:1.7.8")
     implementation("androidx.compose.material:material-icons-extended:1.7.8")
     implementation("com.airbnb.android:lottie-compose:6.4.0")

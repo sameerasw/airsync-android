@@ -53,6 +53,10 @@ class DataStoreManager(private val context: Context) {
         private val DEVELOPER_MODE_VISIBLE = booleanPreferencesKey("developer_mode_visible")
         private val CLIPBOARD_SYNC_ENABLED = booleanPreferencesKey("clipboard_sync_enabled")
         private val CLIPBOARD_HISTORY_ENABLED = booleanPreferencesKey("clipboard_history_enabled")
+        private val SHIZUKU_CLIPBOARD_CONSENT = booleanPreferencesKey("shizuku_clipboard_consent")
+
+        // Consent is per device: it must be given on the device's own disclosure dialog
+        private val DEVICE_BOUND_KEYS = setOf(SHIZUKU_CLIPBOARD_CONSENT.name)
         private val ICON_SYNC_COUNT = stringPreferencesKey("icon_sync_count")
         private val LAST_ICON_SYNC_DATE = stringPreferencesKey("last_icon_sync_date")
         private val USER_MANUALLY_DISCONNECTED = booleanPreferencesKey("user_manually_disconnected")
@@ -206,6 +210,18 @@ class DataStoreManager(private val context: Context) {
     fun getClipboardSyncEnabled(): Flow<Boolean> {
         return context.dataStore.data.map { preferences ->
             preferences[CLIPBOARD_SYNC_ENABLED] != false // Default to enabled
+        }
+    }
+
+    suspend fun setShizukuClipboardConsent(granted: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[SHIZUKU_CLIPBOARD_CONSENT] = granted
+        }
+    }
+
+    fun getShizukuClipboardConsent(): Flow<Boolean> {
+        return context.dataStore.data.map { preferences ->
+            preferences[SHIZUKU_CLIPBOARD_CONSENT] == true
         }
     }
 
@@ -878,6 +894,7 @@ class DataStoreManager(private val context: Context) {
         val mutedArray = org.json.JSONArray()
 
         prefs.asMap().forEach { (key, value) ->
+            if (key.name in DEVICE_BOUND_KEYS) return@forEach
             try {
                 // If string looks like an embedded image or is very large, skip
                 if (value is String) {
@@ -961,6 +978,7 @@ class DataStoreManager(private val context: Context) {
                 val keys = prefsObj.keys()
                 while (keys.hasNext()) {
                     val keyName = keys.next()
+                    if (keyName in DEVICE_BOUND_KEYS) continue
                     try {
                         val entry = prefsObj.getJSONObject(keyName)
                         val type = entry.optString("type", "string")

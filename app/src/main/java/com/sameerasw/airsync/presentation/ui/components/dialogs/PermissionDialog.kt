@@ -41,7 +41,8 @@ enum class PermissionType {
     BLUETOOTH,
     LOCAL_NETWORK,
     ANSWER_CALLS,
-    CLIPBOARD_ACCESSIBILITY
+    CLIPBOARD_ACCESSIBILITY,
+    CLIPBOARD_SHIZUKU
 }
 
 data class PermissionInfo(
@@ -250,6 +251,14 @@ private fun getPermissionInfo(context: Context, permissionType: PermissionType):
             description = context.getString(R.string.permission_clipboard_a11y_explain),
             whyNeeded = context.getString(R.string.permission_clipboard_a11y_why),
             buttonText = context.getString(R.string.permission_clipboard_a11y_button)
+        )
+
+        PermissionType.CLIPBOARD_SHIZUKU -> PermissionInfo(
+            title = context.getString(R.string.permission_clipboard_shizuku_title),
+            icon = R.drawable.ic_clipboard_24,
+            description = context.getString(R.string.permission_clipboard_shizuku_explain),
+            whyNeeded = context.getString(R.string.permission_clipboard_shizuku_why),
+            buttonText = context.getString(R.string.permission_clipboard_shizuku_button)
         )
     }
 }
