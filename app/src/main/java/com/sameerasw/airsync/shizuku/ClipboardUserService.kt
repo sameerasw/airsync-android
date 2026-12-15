@@ -3,21 +3,14 @@ package com.sameerasw.airsync.shizuku
 import android.content.ClipData
 import android.content.IOnPrimaryClipChangedListener
 import android.os.IBinder
+import android.os.Process
 import android.os.RemoteException
 import android.util.Log
 import java.lang.reflect.Method
 import kotlin.system.exitProcess
 
-/**
- * Runs inside a Shizuku UserService process, i.e. with the shell uid.
- *
- * Since Android 10 only the focused app / default IME may read the clipboard. The shell uid holds
- * READ_CLIPBOARD_IN_BACKGROUND, so from here we can register a real clipboard change listener and
- * read the clip without any focus tricks. The text is forwarded to the app over [IClipCallback].
- *
- * Hidden framework APIs are reached by reflection; signatures are matched by parameter type so the
- * code tolerates the extra attributionTag / deviceId arguments added in newer Android releases.
- */
+// Runs in the Shizuku user service process (shell uid). Don't touch app singletons from here:
+// there is no main looper and none of the app's state exists in this process.
 class ClipboardUserService : IClipboardBridge.Stub() {
 
     private val clipboard: Any
@@ -47,52 +40,46 @@ class ClipboardUserService : IClipboardBridge.Stub() {
         removeListener = methods.firstOrNull { it.name == "removePrimaryClipChangedListener" }
 
         addListener.invoke(clipboard, *buildArgs(addListener))
-        Log.i(TAG, "Clipboard listener registered (uid=${android.os.Process.myUid()})")
+        Log.i(TAG, "Clipboard listener registered (uid=${Process.myUid()})")
     }
 
-    /** Fill hidden-API arguments: listener, calling package, then nulls / zeros. */
+    // Hidden signatures gain attributionTag / deviceId arguments across releases, so fill by type
     private fun buildArgs(method: Method): Array<Any?> {
         var stringsSeen = 0
         return method.parameterTypes.map { type ->
             when {
                 type == String::class.java -> if (stringsSeen++ == 0) SHELL_PACKAGE else null
-                type == Int::class.javaPrimitiveType -> 0 // userId 0, Context.DEVICE_ID_DEFAULT
+                type == Int::class.javaPrimitiveType -> 0
                 type.isAssignableFrom(listener.javaClass) -> listener
                 else -> null
             }
         }.toTypedArray()
     }
 
-    private fun currentText(): String? {
-        val clip = getPrimaryClip.invoke(clipboard, *buildArgs(getPrimaryClip)) as? ClipData
-            ?: return null
-        if (clip.itemCount == 0) return null
-        val item = clip.getItemAt(0)
-        return (item.text ?: item.htmlText)?.toString()
-    }
-
     private fun onClipChanged() {
         try {
-            val text = currentText()
+            val clip = getPrimaryClip.invoke(clipboard, *buildArgs(getPrimaryClip)) as? ClipData
+                ?: return
+            if (clip.itemCount == 0) return
+            val item = clip.getItemAt(0)
+            val text = (item.text ?: item.htmlText)?.toString()
             if (text.isNullOrBlank()) return
-            callback?.onClip(text)
+            val sensitive = try {
+                clip.description?.extras?.getBoolean(EXTRA_IS_SENSITIVE, false) == true
+            } catch (_: Exception) {
+                false
+            }
+            callback?.onClip(text, sensitive)
         } catch (e: RemoteException) {
             Log.w(TAG, "Callback is gone", e)
             callback = null
         } catch (e: Throwable) {
-            Log.e(TAG, "Failed to read clipboard", e)
+            Log.e(TAG, "Failed to read clipboard: ${e.javaClass.simpleName}")
         }
     }
 
     override fun setCallback(callback: IClipCallback?) {
         this.callback = callback
-    }
-
-    override fun readClip(): String? = try {
-        currentText()
-    } catch (e: Throwable) {
-        Log.e(TAG, "readClip failed", e)
-        null
     }
 
     override fun destroy() {
@@ -106,5 +93,6 @@ class ClipboardUserService : IClipboardBridge.Stub() {
     companion object {
         private const val TAG = "AirSyncShizukuClip"
         private const val SHELL_PACKAGE = "com.android.shell"
+        private const val EXTRA_IS_SENSITIVE = "android.content.extra.IS_SENSITIVE"
     }
 }

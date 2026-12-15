@@ -15,6 +15,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.sameerasw.airsync.R
 import com.sameerasw.airsync.presentation.ui.activities.ClipboardGhostActivity
+import com.sameerasw.airsync.shizuku.ShizukuClipboardBridge
 import com.sameerasw.airsync.utils.WebSocketUtil
 
 class ClipboardAccessibilityService : AccessibilityService() {
@@ -43,8 +44,7 @@ class ClipboardAccessibilityService : AccessibilityService() {
         val pkg = event.packageName?.toString() ?: return
         if (pkg == packageName || isGameApp(pkg)) return
         if (!WebSocketUtil.isConnected()) return
-        // The Shizuku listener reads the clipboard directly; no need for the focus trick
-        if (com.sameerasw.airsync.shizuku.ShizukuClipboardBridge.isActive) return
+        if (ShizukuClipboardBridge.isActive) return
         if (event.eventTime - lastEventTime < EVENT_DEBOUNCE_MS) return
 
         try {

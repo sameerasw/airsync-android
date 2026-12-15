@@ -5,6 +5,7 @@ import android.app.Application
 import android.os.Bundle
 import com.sameerasw.airsync.data.local.DataStoreManager
 import com.sameerasw.airsync.crash.CrashNotificationHelper
+import com.sameerasw.airsync.shizuku.ShizukuClipboardBridge
 
 class AirSyncApp : Application() {
     private var activityCount = 0
@@ -24,7 +25,7 @@ class AirSyncApp : Application() {
 
         CrashNotificationHelper.createChannel(this)
 
-        com.sameerasw.airsync.shizuku.ShizukuClipboardBridge.init(this)
+        ShizukuClipboardBridge.init(this)
 
         bleConnectionManager = com.sameerasw.airsync.data.ble.BleConnectionManager(this)
         bleConnectionManager.start()

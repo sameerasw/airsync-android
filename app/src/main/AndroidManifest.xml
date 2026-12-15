@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
@@ -383,6 +385,7 @@
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
 
+        <package android:name="moe.shizuku.privileged.api" />
         <package android:name="com.google.ar.lens" />
         <package android:name="com.sameerasw.essentials" />
     </queries>

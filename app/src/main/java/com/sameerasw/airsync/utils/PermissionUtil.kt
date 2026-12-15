@@ -12,10 +12,16 @@ import android.provider.Settings
 import android.text.TextUtils
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
+import com.sameerasw.airsync.data.local.DataStoreManager
 import com.sameerasw.airsync.service.ClipboardAccessibilityService
 import com.sameerasw.airsync.service.MediaNotificationListener
+import com.sameerasw.airsync.shizuku.ShizukuHelper
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 
 object PermissionUtil {
+
+    const val SHIZUKU_CLIPBOARD = "Background Clipboard (Shizuku)"
 
     fun isNotificationListenerEnabled(context: Context): Boolean {
         val componentName = ComponentName(context, MediaNotificationListener::class.java)
@@ -33,6 +39,17 @@ object PermissionUtil {
         return flat.split(':').any {
             ComponentName.unflattenFromString(it) == componentName
         }
+    }
+
+    fun isShizukuClipboardReady(context: Context): Boolean {
+        val consented = runBlocking { DataStoreManager(context).getShizukuClipboardConsent().first() }
+        return consented && ShizukuHelper.hasPermission()
+    }
+
+    // Skip the nudge when Shizuku isn't on the device and clipboard sync already works via accessibility
+    private fun shouldOfferShizukuClipboard(context: Context): Boolean {
+        if (isShizukuClipboardReady(context)) return false
+        return ShizukuHelper.isInstalled(context) || !isClipboardAccessibilityEnabled(context)
     }
 
     fun openAccessibilitySettings(context: Context) {
@@ -239,6 +256,10 @@ object PermissionUtil {
             missing.add("Background Clipboard Sync")
         }
 
+        if (shouldOfferShizukuClipboard(context)) {
+            missing.add(SHIZUKU_CLIPBOARD)
+        }
+
         return missing
     }
 
@@ -309,6 +330,10 @@ object PermissionUtil {
 
         if (!isClipboardAccessibilityEnabled(context)) {
             optional.add("Background Clipboard Sync")
+        }
+
+        if (shouldOfferShizukuClipboard(context)) {
+            optional.add(SHIZUKU_CLIPBOARD)
         }
 
         return optional
