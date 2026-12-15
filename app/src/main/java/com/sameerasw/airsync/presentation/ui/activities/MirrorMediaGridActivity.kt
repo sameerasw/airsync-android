@@ -1,14 +1,18 @@
 package com.sameerasw.airsync.presentation.ui.activities
 
+import android.content.BroadcastReceiver
 import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
 import android.provider.MediaStore
 import android.util.Size
 import android.util.Base64
+import androidx.lifecycle.lifecycleScope
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -81,9 +85,22 @@ class MirrorMediaGridActivity : ComponentActivity() {
         val mime: String
     )
 
+    private val closeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            finish()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+
+        registerCloseReceiver()
+        WebSocketUtil.sendMessage(JsonUtil.createMediaGridStateJson(true))
+        lifecycleScope.launch {
+            WebSocketUtil.connectionState.collect { connected -> if (!connected) finish() }
+        }
+
         val items = loadRecentMedia(this)
         setContent {
             AirSyncTheme {
@@ -105,6 +122,26 @@ class MirrorMediaGridActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun registerCloseReceiver() {
+        registerReceiver(
+            closeReceiver,
+            IntentFilter(ACTION_CLOSE),
+            "android.permission.DUMP",
+            null,
+            RECEIVER_EXPORTED
+        )
+    }
+
+    override fun onDestroy() {
+        unregisterReceiver(closeReceiver)
+        WebSocketUtil.sendMessage(JsonUtil.createMediaGridStateJson(false))
+        super.onDestroy()
+    }
+
+    companion object {
+        const val ACTION_CLOSE = "com.sameerasw.airsync.action.CLOSE_MEDIA_GRID"
     }
 
     @Composable

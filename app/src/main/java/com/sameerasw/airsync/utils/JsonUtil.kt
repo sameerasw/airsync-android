@@ -86,6 +86,10 @@ object JsonUtil {
         return """{"type":"mediaDragStart","data":{"path":"${escape(path)}","name":"${escape(name)}","mime":"${escape(mime)}","thumbnail":"$thumbnailBase64","sizeFraction":$sizeFraction}}"""
     }
 
+    fun createMediaGridStateJson(isOpen: Boolean): String {
+        return """{"type":"mediaGridState","data":{"isOpen":$isOpen}}"""
+    }
+
     fun createLockStatusJson(isLocked: Boolean): String {
         return """{"type":"lockStatus","data":{"isLocked":$isLocked}}"""
     }
