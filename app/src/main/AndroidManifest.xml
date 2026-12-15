@@ -172,6 +172,14 @@
 
         <!-- Permissions Activity -->
         <activity
+            android:name=".presentation.ui.activities.MirrorMediaGridActivity"
+            android:exported="true"
+            android:permission="android.permission.DUMP"
+            android:excludeFromRecents="true"
+            android:label="@string/mirror_media_grid_title"
+            android:theme="@style/Theme.AirSync" />
+
+        <activity
             android:name=".presentation.ui.activities.PermissionsActivity"
             android:exported="false"
             android:label="Permissions"

@@ -76,6 +76,16 @@ object JsonUtil {
         return """{"type":"device","data":{"id":"$id","name":"${escape(name)}","ipAddress":"$ipAddress","port":$port,"version":"${escape(version)}","adbPorts":[$portsJson],"isLocked":$isLocked$wallpaperJson$bleTokenJson$targetIpJson}}"""
     }
 
+    fun createMediaDragStartJson(
+        path: String,
+        name: String,
+        mime: String,
+        thumbnailBase64: String,
+        sizeFraction: Float
+    ): String {
+        return """{"type":"mediaDragStart","data":{"path":"${escape(path)}","name":"${escape(name)}","mime":"${escape(mime)}","thumbnail":"$thumbnailBase64","sizeFraction":$sizeFraction}}"""
+    }
+
     fun createLockStatusJson(isLocked: Boolean): String {
         return """{"type":"lockStatus","data":{"isLocked":$isLocked}}"""
     }
