@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
@@ -366,6 +367,14 @@
             android:excludeFromRecents="true"
             android:taskAffinity="" />
 
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
     </application>
 
 
@@ -376,6 +385,7 @@
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
 
+        <package android:name="moe.shizuku.privileged.api" />
         <package android:name="com.google.ar.lens" />
         <package android:name="com.sameerasw.essentials" />
     </queries>

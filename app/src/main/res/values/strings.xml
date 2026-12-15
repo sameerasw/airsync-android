@@ -162,6 +162,26 @@ Clipboard text is only sent to your own paired Mac over your encrypted local con
 
 By tapping "Agree and open settings" you consent to this use.</string>
     <string name="permission_clipboard_a11y_button">Agree and open settings</string>
+    <string name="permission_clipboard_shizuku_title">Background Clipboard (Shizuku)</string>
+    <string name="permission_clipboard_shizuku_desc">Optional: detect copied text more reliably using Shizuku</string>
+    <string name="permission_clipboard_shizuku_explain">Android does not let apps read the clipboard in the background. If you use Shizuku, AirSync can watch the clipboard directly and send copied text to your Mac right away, without the Accessibility service. Without it, you can still send your clipboard using the share sheet, the Quick Settings tile or shortcuts.</string>
+    <string name="permission_clipboard_shizuku_why">Shizuku is a separate app that lets you give trusted apps elevated access over your phone. This is optional and needs Shizuku to be installed and running.
+
+If you agree, AirSync starts a small helper process with Shizuku (running with shell privileges) that is notified whenever anything is copied on your phone, in any app, and reads the copied text. Android normally blocks background apps from doing this, so this works around that restriction with your permission.
+
+What AirSync does with this access:
+• It only reads copied text, and only to send it to your paired Mac
+• Text is sent over your encrypted local connection and only while connected
+• Text marked sensitive (for example by password managers) is never stored in history or logged, and is not held back for later
+• It does not collect, store or upload your data, and shares nothing with third parties
+• The helper stops when clipboard sync is turned off
+
+You can turn this off at any time in the Shizuku app by removing AirSync\'s access.
+
+By tapping "Agree and continue" you consent to this use.</string>
+    <string name="permission_clipboard_shizuku_button">Agree and continue</string>
+    <string name="permission_clipboard_shizuku_start_hint">Start Shizuku, then come back to AirSync to finish</string>
+    <string name="permission_clipboard_shizuku_manage_hint">Allow AirSync in the Shizuku app</string>
     <string-array name="clipboard_copy_words">
         <item>copy</item>
     </string-array>

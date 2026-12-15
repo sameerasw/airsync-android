@@ -35,3 +35,7 @@
 -dontwarn java.lang.management.ManagementFactory
 -dontwarn java.lang.management.RuntimeMXBean
 -dontwarn org.slf4j.impl.StaticLoggerBinder
+# Shizuku clipboard user service (instantiated by name in a shell-uid process)
+-keep class com.sameerasw.airsync.shizuku.** { *; }
+-keep class android.content.IOnPrimaryClipChangedListener** { *; }
+
