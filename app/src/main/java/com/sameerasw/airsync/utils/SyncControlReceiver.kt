@@ -39,8 +39,12 @@ class SyncControlReceiver : BroadcastReceiver() {
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val expected = DataStoreManager.getInstance(appContext)
-                    .getExternalControlToken().first()
+                val ds = DataStoreManager.getInstance(appContext)
+                if (!ds.getExternalControlEnabled().first()) {
+                    Log.w(TAG, "Ignored sync control request: external control is off")
+                    return@launch
+                }
+                val expected = ds.getExternalControlToken().first()
                 if (!isAuthorized(expected, provided, now)) {
                     Log.w(TAG, "Rejected sync control request with a missing or wrong token")
                     return@launch

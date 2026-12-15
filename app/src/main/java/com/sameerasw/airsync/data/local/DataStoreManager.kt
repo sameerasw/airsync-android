@@ -55,9 +55,14 @@ class DataStoreManager(private val context: Context) {
         private val CLIPBOARD_HISTORY_ENABLED = booleanPreferencesKey("clipboard_history_enabled")
         private val SHIZUKU_CLIPBOARD_CONSENT = booleanPreferencesKey("shizuku_clipboard_consent")
         private val EXTERNAL_CONTROL_TOKEN = stringPreferencesKey("external_control_token")
+        private val EXTERNAL_CONTROL_ENABLED = booleanPreferencesKey("external_control_enabled")
 
         // Consent and secrets stay on the device: they never go into the settings export
-        private val DEVICE_BOUND_KEYS = setOf(SHIZUKU_CLIPBOARD_CONSENT.name, EXTERNAL_CONTROL_TOKEN.name)
+        private val DEVICE_BOUND_KEYS = setOf(
+            SHIZUKU_CLIPBOARD_CONSENT.name,
+            EXTERNAL_CONTROL_TOKEN.name,
+            EXTERNAL_CONTROL_ENABLED.name
+        )
         private val ICON_SYNC_COUNT = stringPreferencesKey("icon_sync_count")
         private val LAST_ICON_SYNC_DATE = stringPreferencesKey("last_icon_sync_date")
         private val USER_MANUALLY_DISCONNECTED = booleanPreferencesKey("user_manually_disconnected")
@@ -211,6 +216,18 @@ class DataStoreManager(private val context: Context) {
     fun getClipboardSyncEnabled(): Flow<Boolean> {
         return context.dataStore.data.map { preferences ->
             preferences[CLIPBOARD_SYNC_ENABLED] != false // Default to enabled
+        }
+    }
+
+    suspend fun setExternalControlEnabled(enabled: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[EXTERNAL_CONTROL_ENABLED] = enabled
+        }
+    }
+
+    fun getExternalControlEnabled(): Flow<Boolean> {
+        return context.dataStore.data.map { preferences ->
+            preferences[EXTERNAL_CONTROL_ENABLED] == true
         }
     }
 
