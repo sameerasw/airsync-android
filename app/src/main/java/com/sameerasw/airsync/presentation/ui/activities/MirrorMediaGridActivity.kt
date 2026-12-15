@@ -13,17 +13,20 @@ import android.provider.MediaStore
 import android.util.Base64
 import android.util.Size
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -42,6 +45,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -91,6 +95,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.lifecycleScope
@@ -111,6 +116,7 @@ import java.time.ZoneId
 import java.time.format.TextStyle
 import java.time.temporal.WeekFields
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -191,6 +197,17 @@ class MirrorMediaGridActivity : ComponentActivity() {
         var selectedTab by remember { mutableIntStateOf(0) }
         var expanded by remember { mutableStateOf<MediaItem?>(null) }
         val gridState = rememberLazyGridState()
+        val backProgress = remember { Animatable(0f) }
+
+        PredictiveBackHandler(enabled = expanded != null) { progress ->
+            try {
+                progress.collect { backProgress.snapTo(it.progress) }
+                expanded = null
+            } catch (cancelled: CancellationException) {
+                backProgress.animateTo(0f, spring())
+            }
+        }
+        LaunchedEffect(expanded) { if (expanded != null) backProgress.snapTo(0f) }
         val thumbnails = remember { mutableStateMapOf<Uri, Bitmap>() }
 
         val tabs = remember {
@@ -257,6 +274,7 @@ class MirrorMediaGridActivity : ComponentActivity() {
                             thumbnails = thumbnails,
                             sharedScope = this@SharedTransitionLayout,
                             animatedScope = this@AnimatedContent,
+                            backProgress = backProgress.value,
                             onClose = { expanded = null }
                         )
                     }
@@ -427,6 +445,9 @@ class MirrorMediaGridActivity : ComponentActivity() {
                 }
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
         ) {
+            val cornerRadius by animatedScope.transition.animateDp(label = "cell_corner") { state ->
+                if (state == EnterExitState.Visible) 16.dp else 0.dp
+            }
             with(sharedScope) {
                 bitmap?.let {
                     Image(
@@ -439,6 +460,7 @@ class MirrorMediaGridActivity : ComponentActivity() {
                                 sharedContentState = rememberSharedContentState(key = item.uri.toString()),
                                 animatedVisibilityScope = animatedScope
                             )
+                            .clip(RoundedCornerShape(cornerRadius))
                     )
                 }
             }
@@ -465,6 +487,7 @@ class MirrorMediaGridActivity : ComponentActivity() {
         thumbnails: SnapshotStateMap<Uri, Bitmap>,
         sharedScope: SharedTransitionScope,
         animatedScope: AnimatedVisibilityScope,
+        backProgress: Float,
         onClose: () -> Unit
     ) {
         val context = LocalContext.current
@@ -475,11 +498,15 @@ class MirrorMediaGridActivity : ComponentActivity() {
             }
         }.value
         val shown = large ?: preview
+        val cornerRadius by animatedScope.transition.animateDp(label = "full_corner") { state ->
+            if (state == EnterExitState.Visible) 0.dp else 16.dp
+        }
+        val backRadius = cornerRadius + (28.dp * backProgress)
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black)
+                .background(Color.Black.copy(alpha = 1f - 0.6f * backProgress))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -488,17 +515,23 @@ class MirrorMediaGridActivity : ComponentActivity() {
         ) {
             with(sharedScope) {
                 shown?.let {
-                    Image(
-                        bitmap = remember(it) { it.asImageBitmap() },
-                        contentDescription = item.name,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .sharedBounds(
-                                sharedContentState = rememberSharedContentState(key = item.uri.toString()),
-                                animatedVisibilityScope = animatedScope
-                            )
-                    )
+                    // Shrinking the real layout bounds (not a graphicsLayer) keeps the shared transition
+                    // starting from where the back gesture stopped.
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Image(
+                            bitmap = remember(it) { it.asImageBitmap() },
+                            contentDescription = item.name,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize(1f - 0.12f * backProgress)
+                                .offset { IntOffset(0, (24.dp * backProgress).roundToPx()) }
+                                .sharedBounds(
+                                    sharedContentState = rememberSharedContentState(key = item.uri.toString()),
+                                    animatedVisibilityScope = animatedScope
+                                )
+                                .clip(RoundedCornerShape(backRadius))
+                        )
+                    }
                 }
             }
             AnimatedVisibility(
