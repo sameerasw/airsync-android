@@ -192,6 +192,12 @@ object ClipboardSyncManager {
         }
     }
 
+    // Marks text AirSync put on the clipboard itself so the background listeners don't send it on
+    fun markInternalCopy(text: String) {
+        lastReceivedText = text
+        lastReceivedAt = SystemClock.elapsedRealtime()
+    }
+
     // Copying the same text again after the echo window is deliberate and gets sent
     fun onShizukuClipboard(context: Context, text: String, sensitive: Boolean = false) {
         if (text.isBlank()) return
