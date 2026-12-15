@@ -20,6 +20,7 @@ import com.sameerasw.airsync.MainActivity
 import com.sameerasw.airsync.R
 import com.sameerasw.airsync.data.local.DataStoreManager
 import com.sameerasw.airsync.utils.DiscoveryMode
+import com.sameerasw.airsync.data.ble.BleGattServer
 import com.sameerasw.airsync.utils.MacDeviceStatusManager
 import com.sameerasw.airsync.utils.ShortcutUtil
 import com.sameerasw.airsync.utils.discovery.DiscoveryOrchestrator
@@ -58,6 +59,7 @@ class AirSyncService : Service() {
     }
 
     private var cachedLastDevice: com.sameerasw.airsync.domain.model.ConnectedDevice? = null
+    private var lastNotificationKey: String? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -302,7 +304,22 @@ class AirSyncService : Service() {
         }
     }
 
+    // Everything buildNotification renders. A matching key means the posted notification is current.
+    private fun notificationKey(): String {
+        val battery = MacDeviceStatusManager.macDeviceStatus.value?.battery
+        return listOf(
+            WebSocketUtil.isConnected(),
+            WebSocketUtil.isAutoReconnecting(),
+            WebSocketUtil.isConnecting(),
+            BleGattServer.isAnyAuthenticated(),
+            cachedLastDevice?.name,
+            battery?.level,
+            battery?.isCharging
+        ).joinToString("|")
+    }
+
     private fun updateNotification() {
+        if (notificationKey() == lastNotificationKey) return
         try {
             val notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
             notificationManager.notify(NOTIFICATION_ID, buildNotification())
@@ -312,6 +329,7 @@ class AirSyncService : Service() {
     }
 
     private fun buildNotification(): Notification {
+        lastNotificationKey = notificationKey()
         val intent = Intent(this, MainActivity::class.java)
         val pendingIntent = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE)
 
