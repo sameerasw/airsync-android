@@ -312,6 +312,25 @@
             </intent-filter>
         </receiver>
 
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.clipfiles"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/clipboard_file_paths" />
+        </provider>
+
+        <receiver
+            android:name=".utils.ClipboardFileReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="com.sameerasw.airsync.action.SET_CLIPBOARD_FILE" />
+            </intent-filter>
+        </receiver>
+
         <receiver
             android:name=".utils.EssentialsRequestReceiver"
             android:exported="true"
