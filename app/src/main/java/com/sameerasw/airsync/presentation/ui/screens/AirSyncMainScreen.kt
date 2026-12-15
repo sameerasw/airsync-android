@@ -812,8 +812,11 @@ fun AirSyncMainScreen(
                                     }
 
 
+                                    val isMacLocked by com.sameerasw.airsync.utils.MacDeviceStatusManager.isMacLocked.collectAsState()
+
                                     // Connection Status Card
                                     ConnectionStatusCard(
+                                        isMacLocked = isMacLocked,
                                         isConnected = uiState.isConnected,
                                         isConnecting = uiState.isConnecting,
                                         onDisconnect = { disconnect() },
@@ -833,6 +836,7 @@ fun AirSyncMainScreen(
                                         exit = shrinkVertically() + fadeOut()
                                     ) {
                                         RemoteFunctionsCard(
+                                            isMacLocked = isMacLocked,
                                             onRemoteAction = { sendRemoteAction(it) }
                                         )
                                     }

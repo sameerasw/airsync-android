@@ -91,6 +91,12 @@ object BleTransportBridge {
     fun handleMediaControl(action: String, context: android.content.Context) {
         Log.d(TAG, "Media control from BLE: $action")
         when {
+            action.startsWith("lockStatus|") -> {
+                com.sameerasw.airsync.utils.MacDeviceStatusManager.setMacLocked(
+                    action.substringAfter("lockStatus|") == "1"
+                )
+            }
+
             action == "manual_disconnect" -> {
                 Log.d(TAG, "Received manual disconnect from Mac via BLE")
                 com.sameerasw.airsync.utils.WebSocketUtil.disconnect(context, manual = true)

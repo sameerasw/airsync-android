@@ -36,12 +36,13 @@ object JsonUtil {
         port: Int,
         version: String,
         adbPorts: List<String>,
-        targetIpAddress: String? = null
+        targetIpAddress: String? = null,
+        isLocked: Boolean
     ): String {
         val portsJson = adbPorts.joinToString(",") { "\"$it\"" }
         val targetIpJson =
             if (targetIpAddress != null) """, "targetIpAddress": "$targetIpAddress" """ else ""
-        return """{"type":"device","data":{"id":"$id","name":"${escape(name)}","ipAddress":"$ipAddress","port":$port,"version":"${escape(version)}","adbPorts":[$portsJson]$targetIpJson}}"""
+        return """{"type":"device","data":{"id":"$id","name":"${escape(name)}","ipAddress":"$ipAddress","port":$port,"version":"${escape(version)}","adbPorts":[$portsJson],"isLocked":$isLocked$targetIpJson}}"""
     }
 
     /**
@@ -56,7 +57,8 @@ object JsonUtil {
         wallpaperBase64: String?,
         adbPorts: List<String>,
         bleAuthToken: String? = null,
-        targetIpAddress: String? = null
+        targetIpAddress: String? = null,
+        isLocked: Boolean
     ): String {
         val wallpaperJson = if (wallpaperBase64 != null) {
             ""","wallpaper":"$wallpaperBase64""""
@@ -71,7 +73,25 @@ object JsonUtil {
         val portsJson = adbPorts.joinToString(",") { "\"$it\"" }
         val targetIpJson =
             if (targetIpAddress != null) """, "targetIpAddress": "$targetIpAddress" """ else ""
-        return """{"type":"device","data":{"id":"$id","name":"${escape(name)}","ipAddress":"$ipAddress","port":$port,"version":"${escape(version)}","adbPorts":[$portsJson]$wallpaperJson$bleTokenJson$targetIpJson}}"""
+        return """{"type":"device","data":{"id":"$id","name":"${escape(name)}","ipAddress":"$ipAddress","port":$port,"version":"${escape(version)}","adbPorts":[$portsJson],"isLocked":$isLocked$wallpaperJson$bleTokenJson$targetIpJson}}"""
+    }
+
+    fun createMediaDragStartJson(
+        path: String,
+        name: String,
+        mime: String,
+        thumbnailBase64: String,
+        sizeFraction: Float
+    ): String {
+        return """{"type":"mediaDragStart","data":{"path":"${escape(path)}","name":"${escape(name)}","mime":"${escape(mime)}","thumbnail":"$thumbnailBase64","sizeFraction":$sizeFraction}}"""
+    }
+
+    fun createMediaGridStateJson(isOpen: Boolean): String {
+        return """{"type":"mediaGridState","data":{"isOpen":$isOpen}}"""
+    }
+
+    fun createLockStatusJson(isLocked: Boolean): String {
+        return """{"type":"lockStatus","data":{"isLocked":$isLocked}}"""
     }
 
     /**

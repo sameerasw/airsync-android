@@ -40,6 +40,7 @@
     <string name="label_help_guides">Help and guides</string>
     <string name="subtitle_help_guides">Learn how to use AirSync</string>
     <string name="action_lock_screen">Lock</string>
+    <string name="action_locked">Locked</string>
     <string name="action_screensaver">Screensaver</string>
     <string name="content_description_brightness_up">Brightness Up</string>
     <string name="content_description_brightness_down">Brightness Down</string>
@@ -175,4 +176,13 @@ By tapping "Agree and open settings" you consent to this use.</string>
     <string name="island_reconnect">Reconnect</string>
     <string name="island_setting_battery_title">Show battery in compact island</string>
     <string name="island_setting_disconnected_title">Keep available when disconnected</string>
+    <string name="mirror_media_grid_title">Recent media</string>
+    <string name="tab_media_all">Media</string>
+    <string name="tab_media_photos">Photos</string>
+    <string name="tab_media_videos">Videos</string>
+    <string name="media_group_today">Today</string>
+    <string name="media_group_yesterday">Yesterday</string>
+    <string name="media_group_this_week">This week</string>
+    <string name="media_group_last_week">Last week</string>
+    <string name="mirror_media_grid_empty">No recent photos or videos</string>
 </resources>
