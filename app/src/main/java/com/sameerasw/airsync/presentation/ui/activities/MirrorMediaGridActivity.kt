@@ -11,6 +11,21 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.MediaStore
 import android.util.Size
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.runtime.mutableIntStateOf
+import com.sameerasw.airsync.presentation.ui.components.AirSyncFloatingToolbar
+import com.sameerasw.airsync.presentation.ui.models.AirSyncTab
+import com.sameerasw.airsync.presentation.ui.modifiers.BlurDirection
+import com.sameerasw.airsync.presentation.ui.modifiers.progressiveBlur
 import android.util.Base64
 import androidx.lifecycle.lifecycleScope
 import androidx.compose.animation.core.Animatable
@@ -38,15 +53,15 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -82,7 +97,8 @@ class MirrorMediaGridActivity : ComponentActivity() {
         val uri: Uri,
         val path: String,
         val name: String,
-        val mime: String
+        val mime: String,
+        val isVideo: Boolean
     )
 
     private val closeReceiver = object : BroadcastReceiver() {
@@ -105,21 +121,62 @@ class MirrorMediaGridActivity : ComponentActivity() {
         setContent {
             AirSyncTheme {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-                    Column(modifier = Modifier.systemBarsPadding()) {
-                        Text(
-                            text = stringResource(R.string.mirror_media_grid_title),
-                            style = MaterialTheme.typography.titleLarge,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
-                        )
-                        if (items.isEmpty()) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text(stringResource(R.string.mirror_media_grid_empty))
-                            }
-                        } else {
-                            MediaGrid(items)
-                        }
-                    }
+                    MediaScreen(items)
                 }
+            }
+        }
+    }
+
+    @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+    @Composable
+    private fun MediaScreen(items: List<MediaItem>) {
+        val density = LocalDensity.current
+        var selectedTab by remember { mutableIntStateOf(0) }
+        val tabs = remember {
+            listOf(
+                AirSyncTab(R.string.tab_media_all, Icons.Rounded.PhotoLibrary, 0),
+                AirSyncTab(R.string.tab_media_photos, Icons.Rounded.Image, 1),
+                AirSyncTab(R.string.tab_media_videos, Icons.Rounded.Videocam, 2)
+            )
+        }
+        val visibleItems = remember(items, selectedTab) {
+            when (selectedTab) {
+                1 -> items.filterNot { it.isVideo }
+                2 -> items.filter { it.isVideo }
+                else -> items
+            }
+        }
+        val statusBarPx = with(density) { WindowInsets.statusBars.asPaddingValues().calculateTopPadding().toPx() }
+        val bottomBlurPx = with(density) { 180.dp.toPx() }
+
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (visibleItems.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(stringResource(R.string.mirror_media_grid_empty))
+                }
+            } else {
+                MediaGrid(
+                    items = visibleItems,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .progressiveBlur(blurRadius = 40f, height = statusBarPx * 1.15f, direction = BlurDirection.TOP)
+                        .progressiveBlur(blurRadius = 40f, height = bottomBlurPx, direction = BlurDirection.BOTTOM)
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
+                    .zIndex(2f),
+                contentAlignment = Alignment.BottomCenter
+            ) {
+                AirSyncFloatingToolbar(
+                    currentPage = selectedTab,
+                    tabs = tabs,
+                    onTabSelected = { selectedTab = it }
+                )
             }
         }
     }
@@ -145,11 +202,17 @@ class MirrorMediaGridActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun MediaGrid(items: List<MediaItem>) {
+    private fun MediaGrid(items: List<MediaItem>, modifier: Modifier) {
+        val insets = WindowInsets.systemBars.asPaddingValues()
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 96.dp),
-            contentPadding = PaddingValues(4.dp),
-            modifier = Modifier.fillMaxSize()
+            contentPadding = PaddingValues(
+                start = 4.dp,
+                end = 4.dp,
+                top = insets.calculateTopPadding() + 4.dp,
+                bottom = insets.calculateBottomPadding() + 96.dp
+            ),
+            modifier = modifier
         ) {
             items(items, key = { it.uri.toString() }) { item ->
                 MediaCell(item)
@@ -314,7 +377,8 @@ class MirrorMediaGridActivity : ComponentActivity() {
                         uri = ContentUris.withAppendedId(base, id),
                         path = path,
                         name = cursor.getString(1) ?: path.substringAfterLast('/'),
-                        mime = cursor.getString(2) ?: "application/octet-stream"
+                        mime = cursor.getString(2) ?: "application/octet-stream",
+                        isVideo = isVideo
                     )
                 }
             }
