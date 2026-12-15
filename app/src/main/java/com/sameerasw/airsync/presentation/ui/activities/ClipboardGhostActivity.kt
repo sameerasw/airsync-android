@@ -17,6 +17,7 @@ import android.util.Log
 import android.view.Gravity
 import android.view.WindowManager
 import com.sameerasw.airsync.utils.ClipboardSyncManager
+import com.sameerasw.airsync.utils.ClipboardUtil
 
 /**
  * Invisible activity that holds focus just long enough to read the clipboard, since Android 10+
@@ -59,13 +60,15 @@ class ClipboardGhostActivity : Activity() {
     private fun readAndFinish() {
         try {
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            val text = clipboard.primaryClip
+            val clip = clipboard.primaryClip
+            val text = clip
                 ?.takeIf { it.itemCount > 0 }
                 ?.getItemAt(0)
                 ?.coerceToText(this)
                 ?.toString()
             if (!text.isNullOrBlank()) {
-                ClipboardSyncManager.onBackgroundClipboardCaptured(applicationContext, text)
+                val sensitive = ClipboardUtil.isSensitive(clip?.description)
+                ClipboardSyncManager.onBackgroundClipboardCaptured(applicationContext, text, sensitive)
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to read clipboard", e)

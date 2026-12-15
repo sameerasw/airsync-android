@@ -572,9 +572,10 @@ object WebSocketUtil {
      * @return True if the message was enqueued, false if not connected.
      */
     fun sendMessage(message: String): Boolean {
+        val sensitive = isSensitiveMessage(message)
         // Allow sending as soon as the socket is open (even before handshake completes)
         if (isSocketOpen.get() && webSocket != null) {
-            Log.d(TAG, "Sending message via WebSocket: $message")
+            Log.d(TAG, "Sending message via WebSocket: ${if (sensitive) "[sensitive]" else message}")
             val messageToSend = currentSymmetricKey?.let { key ->
                 CryptoUtil.encryptMessage(message, key)
             } ?: message
@@ -584,7 +585,7 @@ object WebSocketUtil {
             // Fallback to BLE if authenticated
             val ble = com.sameerasw.airsync.AirSyncApp.getBleConnectionManager()
             if (ble != null && ble.isAuthenticated) {
-                Log.d(TAG, "WebSocket not connected, falling back to BLE: $message")
+                Log.d(TAG, "WebSocket not connected, falling back to BLE: ${if (sensitive) "[sensitive]" else message}")
                 return sendOverBLE(message)
             }
 
@@ -593,7 +594,26 @@ object WebSocketUtil {
         }
     }
 
+    /**
+     * True if the message's `data.sensitive` flag is set.
+     */
+    private fun isSensitiveMessage(message: String): Boolean {
+        // Cheap pre-check: most messages (e.g. icon payloads) are large and never carry the flag
+        if (!message.contains("\"sensitive\"")) return false
+        return try {
+            JSONObject(message).optJSONObject("data")?.optBoolean("sensitive", false) == true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     private fun sendOverBLE(message: String): Boolean {
+        // The BLE protocol has no "sensitive" flag, so the Mac would treat the text as ordinary
+        // clipboard data. Drop it instead of sending it without the flag.
+        if (isSensitiveMessage(message)) {
+            Log.w(TAG, "Sensitive message dropped: not sent over BLE")
+            return false
+        }
         val ble = com.sameerasw.airsync.AirSyncApp.getBleConnectionManager() ?: return false
         try {
             val json = JSONObject(message)
