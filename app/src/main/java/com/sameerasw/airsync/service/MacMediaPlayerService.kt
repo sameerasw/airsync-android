@@ -104,6 +104,8 @@ class MacMediaPlayerService : Service() {
 
     private var mediaSession: MediaSessionCompat? = null
     private var currentAlbumArt: Bitmap? = null
+    private var isForegroundStarted = false
+    private var lastPostedKey: String? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -146,23 +148,17 @@ class MacMediaPlayerService : Service() {
         val action = intent?.action
         Log.d(TAG, "onStartCommand: action=$action")
 
-        // Immediately call startForeground to satisfy the Android OS watchdog
-        val initialTitle = intent?.getStringExtra(EXTRA_TITLE) ?: ""
-        val initialArtist = intent?.getStringExtra(EXTRA_ARTIST) ?: ""
-        val initialIsPlaying = intent?.getBooleanExtra(EXTRA_IS_PLAYING, false) ?: false
-        val notification = createMediaNotification(initialTitle, initialArtist, initialIsPlaying)
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(
-                    NOTIFICATION_ID,
-                    notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+        // The first command after startForegroundService must go foreground right away (OS watchdog)
+        if (!isForegroundStarted) {
+            try {
+                showNotification(
+                    intent?.getStringExtra(EXTRA_TITLE) ?: "",
+                    intent?.getStringExtra(EXTRA_ARTIST) ?: "",
+                    intent?.getBooleanExtra(EXTRA_IS_PLAYING, false) ?: false
                 )
-            } else {
-                startForeground(NOTIFICATION_ID, notification)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to start foreground in onStartCommand: ${e.message}")
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to start foreground in onStartCommand: ${e.message}")
         }
 
         if (action == ACTION_STOP_MAC_MEDIA || action == null) {
@@ -268,16 +264,7 @@ class MacMediaPlayerService : Service() {
             updatePlaybackState(isPlaying, elapsedTime, timestamp, playbackRate)
             mediaSession?.isActive = true
 
-            val notification = createMediaNotification(title, artist, isPlaying)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(
-                    NOTIFICATION_ID,
-                    notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-                )
-            } else {
-                startForeground(NOTIFICATION_ID, notification)
-            }
+            showNotification(title, artist, isPlaying)
 
             Log.d(TAG, "Mac media session started as foreground service")
         } catch (e: Exception) {
@@ -298,14 +285,36 @@ class MacMediaPlayerService : Service() {
             updateMediaMetadata(title, artist, duration)
             updatePlaybackState(isPlaying, elapsedTime, timestamp, playbackRate)
 
-            val notification = createMediaNotification(title, artist, isPlaying)
-            val notificationManager = getSystemService(NotificationManager::class.java)
-            notificationManager.notify(NOTIFICATION_ID, notification)
+            showNotification(title, artist, isPlaying)
 
             Log.d(TAG, "Mac media session updated")
         } catch (e: Exception) {
             Log.e(TAG, "Error updating Mac media session: ${e.message}")
         }
+    }
+
+    // Posting wakes the system server, so only post when something the notification shows changed.
+    // The position lives in the media session and doesn't need a new notification.
+    private fun showNotification(title: String, artist: String, isPlaying: Boolean) {
+        val key = "$title|$artist|$isPlaying|${System.identityHashCode(currentAlbumArt)}"
+        if (isForegroundStarted && key == lastPostedKey) return
+
+        val notification = createMediaNotification(title, artist, isPlaying)
+        if (!isForegroundStarted) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            isForegroundStarted = true
+        } else {
+            getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
+        }
+        lastPostedKey = key
     }
 
     private fun updateMediaMetadata(title: String, artist: String, duration: Long = 0L) {
@@ -430,6 +439,8 @@ class MacMediaPlayerService : Service() {
         try {
             mediaSession?.release()
             mediaSession = null
+            isForegroundStarted = false
+            lastPostedKey = null
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             Log.d(TAG, "Mac media session stopped")
@@ -458,6 +469,7 @@ class MacMediaPlayerService : Service() {
     }
 
     fun updateAlbumArt(albumArt: Bitmap?) {
+        if (albumArt === currentAlbumArt) return
         currentAlbumArt = albumArt
         // Update existing notification if service is running
         mediaSession?.let {

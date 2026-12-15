@@ -3,6 +3,7 @@ package com.sameerasw.airsync.utils
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
 import com.sameerasw.airsync.data.ble.BleGattServer
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 object MacDeviceStatusManager {
     private const val TAG = "MacDeviceStatusManager"
@@ -34,6 +36,13 @@ object MacDeviceStatusManager {
 
     private val _albumArt = MutableStateFlow<Bitmap?>(null)
     val albumArt: StateFlow<Bitmap?> = _albumArt.asStateFlow()
+
+    private const val SEEK_THRESHOLD_MS = 2_000L
+    private const val SERVICE_REFRESH_MS = 30_000L
+    private var lastArtString: String? = null
+    private var lastServiceKey: String? = null
+    private var lastServiceElapsedMs = 0L
+    private var lastServiceAtMs = 0L
 
     fun updateBatteryStatus(context: Context, level: Int, isCharging: Boolean) {
         val current = _macDeviceStatus.value
@@ -157,10 +166,28 @@ object MacDeviceStatusManager {
 
             var bitmap: Bitmap? = _albumArt.value
 
-            if (albumArt != null) {
+            // The Mac resends the same art with every update; decoding it again is wasted work
+            if (albumArt != null && albumArt != lastArtString) {
                 bitmap = decodeAlbumArt(albumArt)
                 _albumArt.value = bitmap
+                lastArtString = albumArt
             }
+
+            // Position ticks alone don't need the service: its media session interpolates from
+            // the last reported position, so only a visible change or a seek is passed on.
+            val nowMs = SystemClock.elapsedRealtime()
+            val serviceKey =
+                "$title|$artist|$isPlaying|$duration|$playbackRate|$batteryLevel|$isCharging|" +
+                        "${System.identityHashCode(bitmap)}"
+            val expectedElapsedMs = lastServiceElapsedMs +
+                    if (isPlaying) ((nowMs - lastServiceAtMs) * playbackRate).toLong() else 0L
+            val sought = abs(elapsedTime - expectedElapsedMs) > SEEK_THRESHOLD_MS
+            if (serviceKey == lastServiceKey && !sought && nowMs - lastServiceAtMs < SERVICE_REFRESH_MS) {
+                return
+            }
+            lastServiceKey = serviceKey
+            lastServiceElapsedMs = elapsedTime
+            lastServiceAtMs = nowMs
 
             // Start/update or stop the Mac media player service based on media state and USER SETTING
             CoroutineScope(Dispatchers.IO).launch {
