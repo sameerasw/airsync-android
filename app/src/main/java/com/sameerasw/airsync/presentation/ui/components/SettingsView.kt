@@ -362,7 +362,8 @@ fun SettingsView(
                                 deviceInfo.localIp,
                                 uiState.port.toIntOrNull() ?: 6996,
                                 versionName ?: "3.0.0",
-                                adbPorts
+                                adbPorts,
+                                isLocked = com.sameerasw.airsync.utils.LockStateMonitor.stateForSync(context)
                             )
                             onSendMessage(message)
                         },

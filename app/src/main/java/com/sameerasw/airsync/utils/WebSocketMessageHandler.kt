@@ -87,6 +87,7 @@ object WebSocketMessageHandler {
                 "modifierStatus" -> handleModifierStatus(data)
                 "ping" -> handlePing(context)
                 "status" -> handleMacDeviceStatus(context, data)
+                "lockStatus" -> MacDeviceStatusManager.setMacLocked(data.optBoolean("isLocked"))
                 "macInfo" -> handleMacInfo(context, data)
                 "refreshAdbPorts" -> handleRefreshAdbPorts(context)
                 "browseLs" -> handleBrowseLs(context, data)
@@ -556,6 +557,10 @@ object WebSocketMessageHandler {
                 if (data == null) {
                     Log.e(TAG, "macInfo data is null")
                     return@launch
+                }
+
+                if (data.has("isLocked")) {
+                    MacDeviceStatusManager.setMacLocked(data.optBoolean("isLocked"))
                 }
 
                 val macName = data.optString("name", "")

@@ -172,6 +172,15 @@
 
         <!-- Permissions Activity -->
         <activity
+            android:name=".presentation.ui.activities.MirrorMediaGridActivity"
+            android:enableOnBackInvokedCallback="true"
+            android:exported="true"
+            android:permission="android.permission.DUMP"
+            android:excludeFromRecents="true"
+            android:label="@string/mirror_media_grid_title"
+            android:theme="@style/Theme.AirSync" />
+
+        <activity
             android:name=".presentation.ui.activities.PermissionsActivity"
             android:exported="false"
             android:label="Permissions"
@@ -309,6 +318,25 @@
             android:permission="com.kieronquinn.app.smartspacer.permission.SEND_UPDATE_BROADCAST">
             <intent-filter>
                 <action android:name="com.kieronquinn.app.smartspacer.REQUEST_TARGET_UPDATE" />
+            </intent-filter>
+        </receiver>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.clipfiles"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/clipboard_file_paths" />
+        </provider>
+
+        <receiver
+            android:name=".utils.ClipboardFileReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="com.sameerasw.airsync.action.SET_CLIPBOARD_FILE" />
             </intent-filter>
         </receiver>
 

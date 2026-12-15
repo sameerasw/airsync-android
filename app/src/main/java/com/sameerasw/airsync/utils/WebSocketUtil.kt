@@ -679,6 +679,12 @@ object WebSocketUtil {
                     return true
                 }
 
+                "lockStatus" -> {
+                    val payload = if (data.optBoolean("isLocked")) "lock|1" else "lock|0"
+                    ble.sendChunkedNotification(BleConstants.CHAR_MAC_CONTROL, payload)
+                    return true
+                }
+
                 "status" -> {
                     val battery = data.optJSONObject("battery")
                     if (battery != null) {

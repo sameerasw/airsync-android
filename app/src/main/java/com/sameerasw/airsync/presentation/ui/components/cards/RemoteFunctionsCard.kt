@@ -32,7 +32,8 @@ import com.sameerasw.airsync.utils.HapticUtil
 @Composable
 fun RemoteFunctionsCard(
     onRemoteAction: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isMacLocked: Boolean = false
 ) {
     val haptics = LocalHapticFeedback.current
 
@@ -55,6 +56,7 @@ fun RemoteFunctionsCard(
                     HapticUtil.performClick(haptics)
                     onRemoteAction("lock_screen")
                 },
+                enabled = !isMacLocked,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer
@@ -71,7 +73,7 @@ fun RemoteFunctionsCard(
                 )
                 Spacer(modifier = Modifier.size(6.dp))
                 Text(
-                    text = stringResource(id = R.string.action_lock_screen),
+                    text = stringResource(id = if (isMacLocked) R.string.action_locked else R.string.action_lock_screen),
                     style = MaterialTheme.typography.labelLarge,
                     maxLines = 1
                 )

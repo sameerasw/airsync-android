@@ -505,6 +505,9 @@ class BleGattServer(private val context: Context) {
                         byteArrayOf(BleConstants.AUTH_SUCCESS)
                     )
                     BleTransportBridge.sendDeviceName()
+                    com.sameerasw.airsync.AirSyncApp.getContext()?.let {
+                        com.sameerasw.airsync.utils.LockStateMonitor.publish(it, force = true)
+                    }
                     dataStoreManager.setUserManuallyDisconnected(false)
                     startHeartbeat()
                 } else {
