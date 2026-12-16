@@ -272,15 +272,25 @@ fun AboutSection(
                 OtherAppButton(
                     text = "Essentials",
                     iconRes = R.drawable.essentials_icon,
-                    onClick = { openUrl(context, "https://github.com/sameerasw/essentials") }
+                    onClick = {
+                        InlineInstall.openOrInstall(
+                            context,
+                            "com.sameerasw.essentials",
+                            "https://github.com/sameerasw/essentials",
+                            false
+                        )
+                    }
                 )
                 OtherAppButton(
                     text = "Overcast",
                     iconRes = R.drawable.overcast_icon,
                     onClick = {
-                        if (!InlineInstall.launch(context, "com.sameerasw.overcast")) {
-                            openUrl(context, "https://play.google.com/store/apps/details?id=com.sameerasw.overcast")
-                        }
+                        InlineInstall.openOrInstall(
+                            context,
+                            "com.sameerasw.overcast",
+                            "https://play.google.com/store/apps/details?id=com.sameerasw.overcast",
+                            true
+                        )
                     }
                 )
                 OtherAppButton(

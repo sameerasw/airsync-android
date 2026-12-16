@@ -397,7 +397,7 @@
         <package android:name="moe.shizuku.privileged.api" />
         <package android:name="com.google.ar.lens" />
         <package android:name="com.sameerasw.essentials" />
-        <package android:name="com.android.vending" />
+        <package android:name="com.sameerasw.overcast" />
     </queries>
 
 </manifest>
