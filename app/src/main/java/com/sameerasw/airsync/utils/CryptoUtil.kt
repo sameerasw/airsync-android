@@ -42,6 +42,18 @@ object CryptoUtil {
         }
     }
 
+    /** Raw AES-GCM (nonce + ciphertext + tag, no base64) for binary frames. Null if it does not authenticate. */
+    fun decryptBytes(combined: ByteArray, key: SecretKey): ByteArray? {
+        return try {
+            if (combined.size < NONCE_SIZE_BYTES + 16) return null
+            val cipher = Cipher.getInstance(AES_GCM_NOPADDING)
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_SIZE_BITS, combined, 0, NONCE_SIZE_BYTES))
+            cipher.doFinal(combined, NONCE_SIZE_BYTES, combined.size - NONCE_SIZE_BYTES)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     fun encryptMessage(message: String, key: SecretKey): String? {
         return try {
             val nonce = ByteArray(NONCE_SIZE_BYTES)

@@ -253,9 +253,9 @@ object JsonUtil {
      * Creates a JSON string for clipboard updates
      */
     fun createClipboardUpdateJson(text: String): String {
-        // Escape quotes and newlines in the text
-        val escapedText = text.replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r")
-        return """{"type":"clipboardUpdate","data":{"text":"$escapedText"}}"""
+        // Real JSON encoding: hand-escaping missed backslashes, tabs and other control characters, which made the message invalid JSON
+        return org.json.JSONObject().put("type", "clipboardUpdate")
+            .put("data", org.json.JSONObject().put("text", text)).toString()
     }
 
     /**

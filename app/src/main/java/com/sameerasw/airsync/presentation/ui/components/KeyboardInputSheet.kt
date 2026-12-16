@@ -43,8 +43,10 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -55,6 +57,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -165,6 +169,14 @@ object MacKeycodes {
     const val UP = 126
 }
 
+/**
+ * How many pixels the keyboard sheet currently covers from the bottom of the screen (0 when it is closed).
+ * The Mac-screen viewer reads this to lift the picture so it is never hidden behind the sheet.
+ */
+object KeyboardSheetState {
+    val coveredPx = mutableIntStateOf(0)
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun KeyboardInputSheet(
@@ -185,9 +197,21 @@ fun KeyboardInputSheet(
         list.addAll(extras)
         return list.distinct()
     }
+    val screenView = LocalView.current
+    DisposableEffect(Unit) {
+        onDispose { KeyboardSheetState.coveredPx.intValue = 0 }
+    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        dragHandle = { BottomSheetDefaults.DragHandle() },
+        dragHandle = {
+            // The top of the drag handle is the top of the sheet, so everything below it is covered.
+            Box(
+                modifier = Modifier.onGloballyPositioned { c ->
+                    val covered = screenView.rootView.height - c.boundsInWindow().top.toInt()
+                    KeyboardSheetState.coveredPx.intValue = covered.coerceAtLeast(0)
+                }
+            ) { BottomSheetDefaults.DragHandle() }
+        },
         containerColor = MaterialTheme.colorScheme.surfaceContainer
     ) {
         var isSystemKeyboard by remember { mutableStateOf(false) }

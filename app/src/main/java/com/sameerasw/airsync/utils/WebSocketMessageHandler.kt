@@ -88,6 +88,8 @@ object WebSocketMessageHandler {
                 "browseLs" -> handleBrowseLs(context, data)
                 "startQuickShare" -> handleStartQuickShare(context)
                 "callControl" -> handleCallControl(context, data)
+                "castStart", "castState", "castNote", "castStop" ->
+                    com.sameerasw.airsync.cast.CastManager.onMessage(type, data)
                 else -> {
                     Log.w(TAG, "Unknown message type: $type")
                 }

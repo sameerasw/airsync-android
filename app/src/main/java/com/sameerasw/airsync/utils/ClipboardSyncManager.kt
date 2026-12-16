@@ -48,6 +48,7 @@ object ClipboardSyncManager {
 
                 // Clipboard monitoring disabled - only sync via manual share method
                 isEnabled = true
+                ScreenshotSync.start(context)
                 Log.d(TAG, "Clipboard sync started (share method only)")
             } catch (e: Exception) {
                 Log.e(TAG, "Error starting clipboard sync: ${e.message}")
@@ -185,8 +186,9 @@ object ClipboardSyncManager {
      * Called by ClipboardGhostActivity when ClipboardAccessibilityService detects a copy
      */
     fun onBackgroundClipboardCaptured(context: Context, text: String) {
-        if (text.isBlank() || text == lastReceivedText || text == lastSentText) return
-        if (!WebSocketUtil.isConnected()) return
+        Log.d("ClipDbg", "reader captured ${text.length} chars")
+        if (text.isBlank() || text == lastReceivedText || text == lastSentText) { Log.d("ClipDbg", "skipped: blank or same as last sent/received"); return }
+        if (!WebSocketUtil.isConnected()) { Log.d("ClipDbg", "skipped: not connected"); return }
 
         syncScope.launch {
             val enabled = try {
@@ -194,7 +196,7 @@ object ClipboardSyncManager {
             } catch (_: Exception) {
                 false
             }
-            if (enabled) syncClipboardToDesktop(text)
+            if (enabled) syncClipboardToDesktop(text) else Log.d("ClipDbg", "skipped: Clipboard sync is OFF in the Android app settings")
         }
     }
 

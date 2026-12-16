@@ -280,6 +280,36 @@ fun RemoteControlScreen(
             OutlinedButton(
                 onClick = {
                     HapticUtil.performLightTick(haptics)
+                    context.startActivity(
+                        android.content.Intent(
+                            context,
+                            com.sameerasw.airsync.presentation.ui.activities.CastViewerActivity::class.java
+                        )
+                    )
+                },
+                modifier = Modifier.padding(horizontal = 4.dp)
+            ) {
+                Text("Mac screen")
+            }
+
+            OutlinedButton(
+                onClick = {
+                    HapticUtil.performLightTick(haptics)
+                    context.startActivity(
+                        android.content.Intent(
+                            context,
+                            com.sameerasw.airsync.presentation.ui.activities.CastViewerActivity::class.java
+                        ).putExtra("mode", "extend")
+                    )
+                },
+                modifier = Modifier.padding(horizontal = 4.dp)
+            ) {
+                Text("Extend display")
+            }
+
+            OutlinedButton(
+                onClick = {
+                    HapticUtil.performLightTick(haptics)
                     scope.launch {
                         dataStoreManager.setRemoteFlipped(isFlipped != true)
                     }

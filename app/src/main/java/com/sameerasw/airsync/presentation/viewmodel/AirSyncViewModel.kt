@@ -111,10 +111,12 @@ class AirSyncViewModel(
             }
 
             val activeIp = if (isWsConnected) WebSocketUtil.currentIpAddress else null
-            if (isWsConnected && activeIp != null) {
-                repository.saveIpAddress(activeIp)
+            // The wired link runs over 127.0.0.1 (adb reverse): never store that as the Mac's address
+            val persistableIp = activeIp?.takeIf { it != WebSocketUtil.WIRED_ADDRESS }
+            if (isWsConnected && persistableIp != null) {
+                repository.saveIpAddress(persistableIp)
             }
-            val savedIp = if (isWsConnected && activeIp != null) activeIp else repository.getIpAddress().first()
+            val savedIp = if (isWsConnected && persistableIp != null) persistableIp else repository.getIpAddress().first()
 
             _uiState.value = _uiState.value.copy(
                 isConnected = isGlobalConnected,
@@ -161,7 +163,7 @@ class AirSyncViewModel(
 
         val activeIp = if (isWsConnected) WebSocketUtil.currentIpAddress else null
 
-        val initialIp = if (isWsConnected && activeIp != null) {
+        val initialIp = if (isWsConnected && activeIp != null && activeIp != WebSocketUtil.WIRED_ADDRESS) {
             runBlocking {
                 repository.saveIpAddress(activeIp)
                 activeIp

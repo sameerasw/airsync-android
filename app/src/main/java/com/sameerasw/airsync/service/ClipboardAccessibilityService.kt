@@ -22,6 +22,7 @@ class ClipboardAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private var lastEventTime = 0L
     private var lastLaunchTime = 0L
+    private var lastNotConnectedLog = 0L
     private var copyWords = emptyList<String>()
     private var copiedWords = emptyList<String>()
 
@@ -29,11 +30,13 @@ class ClipboardAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         copyWords = resources.getStringArray(R.array.clipboard_copy_words).map { it.lowercase() }
         copiedWords = resources.getStringArray(R.array.clipboard_copied_words).map { it.lowercase() }
+        com.sameerasw.airsync.utils.ScreenshotSync.start(this)     // screenshots go to the Mac clipboard
     }
 
     override fun onInterrupt() {}
 
     override fun onDestroy() {
+        com.sameerasw.airsync.utils.ScreenshotSync.stop(this)
         handler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
@@ -42,7 +45,11 @@ class ClipboardAccessibilityService : AccessibilityService() {
         if (event == null) return
         val pkg = event.packageName?.toString() ?: return
         if (pkg == packageName || isGameApp(pkg)) return
-        if (!WebSocketUtil.isConnected()) return
+        if (!WebSocketUtil.isConnected()) {
+            val t = System.currentTimeMillis()
+            if (t - lastNotConnectedLog > 5000) { lastNotConnectedLog = t; Log.d("ClipDbg", "a11y events ignored: not connected to the Mac") }
+            return
+        }
         if (event.eventTime - lastEventTime < EVENT_DEBOUNCE_MS) return
 
         try {
@@ -65,6 +72,7 @@ class ClipboardAccessibilityService : AccessibilityService() {
             }
 
             if (detected) {
+                Log.d("ClipDbg", "copy detected: type=${event.eventType} pkg=$pkg")
                 lastEventTime = event.eventTime
                 handler.postDelayed(::launchReader, READ_DELAY_MS)
             }
@@ -87,8 +95,9 @@ class ClipboardAccessibilityService : AccessibilityService() {
 
     private fun launchReader() {
         val now = System.currentTimeMillis()
-        if (now - lastLaunchTime < LAUNCH_DEBOUNCE_MS) return
+        if (now - lastLaunchTime < LAUNCH_DEBOUNCE_MS) { Log.d("ClipDbg", "reader launch skipped (debounce)"); return }
         lastLaunchTime = now
+        Log.d("ClipDbg", "launching ghost reader")
         ClipboardGhostActivity.read(this)
     }
 

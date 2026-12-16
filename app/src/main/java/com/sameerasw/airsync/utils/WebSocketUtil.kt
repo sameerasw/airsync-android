@@ -1,6 +1,9 @@
 package com.sameerasw.airsync.utils
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.util.Log
 import com.sameerasw.airsync.data.ble.BleConstants
 import com.sameerasw.airsync.data.ble.BleTransportBridge
@@ -31,6 +34,17 @@ import java.util.concurrent.atomic.AtomicBoolean
 object WebSocketUtil {
     private const val TAG = "WebSocketUtil"
     private const val HANDSHAKE_TIMEOUT_MS = 10_000L
+
+    // --- Wired (USB) transport -------------------------------------------------------------
+    // The Mac sets up `adb reverse tcp:6996 tcp:6996` automatically when a cable is present, so the
+    // Mac server is reachable on the phone's own 127.0.0.1:6996 through the cable.
+    // Preference order: wired (127.0.0.1) > Wi-Fi > BLE. Loopback is tried first with a short head
+    // start for the Wi-Fi addresses, and Wi-Fi is the automatic fallback.
+    const val WIRED_ADDRESS = "127.0.0.1"
+    private const val WIRED_HEAD_START_MS = 600L
+    @Volatile private var usbAttached = false
+    private var wiredReceiverRegistered = false
+    private var wiredUpgradeJob: Job? = null
     private var webSocket: WebSocket? = null
     private var client: OkHttpClient? = null
     var currentIpAddress: String? = null
@@ -80,12 +94,133 @@ object WebSocketUtil {
     private val _connectionStateFlow = MutableStateFlow(false)
     val connectionState = _connectionStateFlow.asStateFlow()
 
+    /** True while the live connection is going through the USB tunnel. */
+    fun isWired(): Boolean = isSocketOpen.get() && currentIpAddress == WIRED_ADDRESS
+
+    private fun readUsbAttached(context: Context): Boolean {
+        return try {
+            val sticky = context.registerReceiver(null, IntentFilter("android.hardware.usb.action.USB_STATE"))
+            sticky?.getBooleanExtra("connected", false) == true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** Puts loopback first in the address list when a USB cable is attached. */
+    private fun withWiredFirst(context: Context, ips: String): String {
+        if (!usbAttached && !readUsbAttached(context)) return ips
+        val list = ips.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        if (list.contains(WIRED_ADDRESS)) return ips
+        return (listOf(WIRED_ADDRESS) + list).joinToString(",")
+    }
+
+    private val usbStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context, intent: Intent) {
+            val connected = intent.getBooleanExtra("connected", false)
+            val was = usbAttached
+            usbAttached = connected
+            if (connected == was) return
+            Log.d(TAG, "USB state changed: connected=$connected")
+            val app = ctx.applicationContext
+            if (connected) scheduleWiredUpgrade(app) else failoverFromWired(app)
+        }
+    }
+
+    private fun ensureWiredWatcher(context: Context) {
+        if (wiredReceiverRegistered) return
+        try {
+            val filter = IntentFilter("android.hardware.usb.action.USB_STATE")
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                context.registerReceiver(usbStateReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                context.registerReceiver(usbStateReceiver, filter)
+            }
+            wiredReceiverRegistered = true
+            usbAttached = readUsbAttached(context)
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not register USB watcher: ${e.message}")
+        }
+    }
+
+    /** Checks that the Mac's adb reverse tunnel is live: the connection must stay open, not be closed at once. */
+    private fun probeWiredTunnel(port: Int): Boolean {
+        return try {
+            java.net.Socket().use { s ->
+                s.connect(java.net.InetSocketAddress(WIRED_ADDRESS, port), 300)
+                s.soTimeout = 250
+                try {
+                    s.getInputStream().read() != -1
+                } catch (_: java.net.SocketTimeoutException) {
+                    true
+                }
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Closes the current socket without the side effects of a full disconnect (no BLE teardown, no
+     * manual-disconnect flag). Detaches it first so its close callbacks are ignored.
+     */
+    private fun dropSocketForTransportSwitch(reason: String) {
+        val old = webSocket
+        webSocket = null
+        isConnected.set(false)
+        isSocketOpen.set(false)
+        isConnecting.set(false)
+        handshakeCompleted.set(false)
+        handshakeTimeoutJob?.cancel()
+        currentIpAddress = null
+        try {
+            old?.close(1000, reason)
+        } catch (_: Exception) {
+        }
+    }
+
+    /** Cable pulled while on the wired link: drop it and reconnect over Wi-Fi straight away. */
+    private fun failoverFromWired(context: Context) {
+        if (!isWired()) return
+        Log.w(TAG, "USB unplugged while wired, failing over to Wi-Fi")
+        dropSocketForTransportSwitch("USB unplugged")
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val ds = com.sameerasw.airsync.data.local.DataStoreManager.getInstance(context)
+                if (ds.getUserManuallyDisconnected().first()) return@launch
+            } catch (_: Exception) {
+            }
+            tryStartAutoReconnect(context)
+        }
+    }
+
+    /** Cable plugged in while on Wi-Fi: once the Mac's tunnel is up, move the session onto USB. */
+    private fun scheduleWiredUpgrade(context: Context) {
+        if (wiredUpgradeJob?.isActive == true) return
+        wiredUpgradeJob = CoroutineScope(Dispatchers.IO).launch {
+            val port = currentPort ?: 6996
+            repeat(12) {
+                delay(1000)
+                if (!usbAttached) return@launch
+                if (!isConnected.get() || currentIpAddress == WIRED_ADDRESS) return@launch
+                if (probeWiredTunnel(port)) {
+                    Log.i(TAG, "USB tunnel is up, moving the session from Wi-Fi to wired")
+                    dropSocketForTransportSwitch("Switching to wired")
+                    tryStartAutoReconnect(context)
+                    return@launch
+                }
+            }
+        }
+    }
+
     private fun createClient(): OkHttpClient {
         return OkHttpClient.Builder()
             .connectTimeout(5, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
             .readTimeout(0, TimeUnit.SECONDS) // Keep connection alive
-            .pingInterval(5, TimeUnit.SECONDS)
+            // No OkHttp-level pings: the Mac answers each one with a pong written from its own thread, which can land in the middle of a
+            // cast video frame and corrupt the stream ("Server-sent frames must not be masked" / "Unexpected rsv3 flag"). AirSync has its own
+            // app-level ping/pong, so liveness is still checked.
+            .pingInterval(0, TimeUnit.SECONDS)
             .build()
     }
 
@@ -124,6 +259,7 @@ object WebSocketUtil {
     ) {
         // Cache application context for future cleanup even if callers don't pass context on disconnect
         appContext = context.applicationContext
+        ensureWiredWatcher(context.applicationContext)
 
         if (isConnecting.get() || isConnected.get()) {
             Log.d(TAG, "Already connected or connecting")
@@ -139,7 +275,9 @@ object WebSocketUtil {
         CoroutineScope(Dispatchers.IO).launch {
             // Handle multiple IPs if provided (comma-separated)
             val ipList =
-                ipAddress.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+                withWiredFirst(context, ipAddress).split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            // With a cable attached, loopback gets a head start so the wired link wins the race
+            val wiredHeadStart = ipList.size > 1 && ipList.first() == WIRED_ADDRESS
 
             if (ipList.isEmpty()) {
                 Log.e(TAG, "No valid IP addresses provided")
@@ -235,6 +373,7 @@ object WebSocketUtil {
                     Log.d(TAG, "Attempting connection to $url")
 
                     CoroutineScope(Dispatchers.IO).launch {
+                        if (wiredHeadStart && ip != WIRED_ADDRESS) delay(WIRED_HEAD_START_MS)
                         if (isConnected.get() || connectionStarted.get()) return@launch
 
                         val request = Request.Builder()
@@ -308,8 +447,15 @@ object WebSocketUtil {
                                 }
                             }
 
+                            override fun onMessage(webSocket: WebSocket, bytes: okio.ByteString) {
+                                // binary = Mac screen cast frames only
+                                val raw = bytes.toByteArray()
+                                val plain = currentSymmetricKey?.let { CryptoUtil.decryptBytes(raw, it) } ?: if (currentSymmetricKey == null) raw else null
+                                if (plain != null) com.sameerasw.airsync.cast.CastManager.onBinaryFrame(plain)
+                            }
+
                             override fun onMessage(webSocket: WebSocket, text: String) {
-                                Log.d(TAG, "RAW WebSocket message received: ${text}...")
+                                Log.d(TAG, "RAW WebSocket message received: ${text.take(120)}...")
                                 val decryptedMessage = currentSymmetricKey?.let { key ->
                                     val decrypted = CryptoUtil.decryptMessage(text, key)
                                     if (decrypted == null) Log.e(
@@ -318,6 +464,17 @@ object WebSocketUtil {
                                     )
                                     decrypted
                                 } ?: text
+
+                                // Mac screen cast frames: straight to the decoder, no logging, no sync-time write, no listeners
+                                if (decryptedMessage.contains("\"type\":\"castFrame\"")) {
+                                    try {
+                                        com.sameerasw.airsync.cast.CastManager.onFrame(
+                                            org.json.JSONObject(decryptedMessage).getJSONObject("data")
+                                        )
+                                    } catch (_: Exception) {
+                                    }
+                                    return
+                                }
 
                                 if (!handshakeCompleted.get()) {
                                     val handshakeOk = try {
@@ -574,7 +731,7 @@ object WebSocketUtil {
     fun sendMessage(message: String): Boolean {
         // Allow sending as soon as the socket is open (even before handshake completes)
         if (isSocketOpen.get() && webSocket != null) {
-            Log.d(TAG, "Sending message via WebSocket: $message")
+            Log.d(TAG, "Sending message via WebSocket: ${message.take(300)}")
             val messageToSend = currentSymmetricKey?.let { key ->
                 CryptoUtil.encryptMessage(message, key)
             } ?: message
@@ -954,8 +1111,10 @@ object WebSocketUtil {
                                     all.firstOrNull { it.deviceName == last.name }
 
                                 if (targetConnection != null) {
-                                    val ips =
+                                    val ips = withWiredFirst(
+                                        context,
                                         targetConnection.networkConnections.values.joinToString(",")
+                                    )
                                     val port = targetConnection.port.toIntOrNull() ?: 6996
 
                                     acquireWifiLock(context)
@@ -1006,7 +1165,7 @@ object WebSocketUtil {
                         val targetConnection = all.firstOrNull { it.deviceName == last.name }
 
                         if (targetConnection != null) {
-                            val ips = discoveryMatch.ips.joinToString(",")
+                            val ips = withWiredFirst(context, discoveryMatch.ips.joinToString(","))
                             val port = targetConnection.port.toIntOrNull() ?: 6996
 
                             connect(
