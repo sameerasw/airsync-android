@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import com.sameerasw.airsync.R
 import com.sameerasw.airsync.utils.HapticUtil
+import com.sameerasw.airsync.utils.InlineInstall
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -272,6 +273,15 @@ fun AboutSection(
                     text = "Essentials",
                     iconRes = R.drawable.essentials_icon,
                     onClick = { openUrl(context, "https://github.com/sameerasw/essentials") }
+                )
+                OtherAppButton(
+                    text = "Overcast",
+                    iconRes = R.drawable.overcast_icon,
+                    onClick = {
+                        if (!InlineInstall.launch(context, "com.sameerasw.overcast")) {
+                            openUrl(context, "https://play.google.com/store/apps/details?id=com.sameerasw.overcast")
+                        }
+                    }
                 )
                 OtherAppButton(
                     text = "ZenZero",
