@@ -193,12 +193,21 @@ object ClipboardSyncManager {
     }
 
     // Marks text AirSync put on the clipboard itself so the background listeners don't send it on
+    /** A non-text clip from the Mac (file push) was written here: its copy panel is not a phone copy. */
+    fun markIncomingFile() {
+        lastReceivedAt = SystemClock.elapsedRealtime()
+    }
+
     fun markInternalCopy(text: String) {
         lastReceivedText = text
         lastReceivedAt = SystemClock.elapsedRealtime()
     }
 
     // Copying the same text again after the echo window is deliberate and gets sent
+    /** True right after a clip from the Mac was written here: its copy panel is not a copy on the phone. */
+    fun receivedFromMacRecently(): Boolean =
+        SystemClock.elapsedRealtime() - lastReceivedAt < INCOMING_PANEL_MS
+
     fun onShizukuClipboard(context: Context, text: String, sensitive: Boolean = false) {
         if (text.isBlank()) return
         val sinceReceived = SystemClock.elapsedRealtime() - lastReceivedAt
@@ -230,6 +239,7 @@ object ClipboardSyncManager {
         }
     }
 
+    private const val INCOMING_PANEL_MS = 1_500L
     private const val ECHO_WINDOW_MS = 5_000L
     private const val SHIZUKU_WAIT_SECONDS = 30
 
