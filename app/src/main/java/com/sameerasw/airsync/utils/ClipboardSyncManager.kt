@@ -213,25 +213,29 @@ object ClipboardSyncManager {
             }
             if (!enabled) return@launch
 
-            // Secrets are never held back for a later reconnect
-            val waitSeconds = if (sensitive) 0 else SHIZUKU_WAIT_SECONDS
+            // A secret (password, code) waits for the connection as other text does. Sent at once it was lost
+            // whenever the connection was being re-established at that moment (which takes 12-13 s after
+            // AirSync on the Mac starts).
+            val waitSeconds = if (sensitive) SECRET_WAIT_SECONDS else SHIZUKU_WAIT_SECONDS
             for (attempt in 0..waitSeconds) {
                 if (shizukuSeq.get() != seq) return@launch
                 if (WebSocketUtil.isConnected()) {
-                    if (!sensitive) {
-                        Log.i(TAG, "Sending phone clipboard to Mac (${text.length} chars, waited ${attempt}s)")
-                    }
+                    // Never the text of a secret, nor its length
+                    if (sensitive) Log.i(TAG, "Sending a secret clip to Mac (waited ${attempt}s)")
+                    else Log.i(TAG, "Sending phone clipboard to Mac (${text.length} chars, waited ${attempt}s)")
                     syncClipboardToDesktop(text, sensitive)
                     return@launch
                 }
                 if (attempt < waitSeconds) delay(1000)
             }
-            Log.w(TAG, "Phone clipboard not sent: Mac not connected")
+            Log.w(TAG, if (sensitive) "Secret clip not sent: Mac not connected for ${waitSeconds}s"
+                else "Phone clipboard not sent: Mac not connected")
         }
     }
 
     private const val ECHO_WINDOW_MS = 5_000L
     private const val SHIZUKU_WAIT_SECONDS = 30
+    private const val SECRET_WAIT_SECONDS = 30
 
     /**
      * Called by ClipboardGhostActivity when ClipboardAccessibilityService detects a copy
