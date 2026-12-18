@@ -13,18 +13,28 @@ import android.graphics.PixelFormat
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import com.sameerasw.airsync.R
+import com.sameerasw.airsync.data.local.DataStoreManager
 import com.sameerasw.airsync.presentation.ui.activities.ClipboardGhostActivity
 import com.sameerasw.airsync.shizuku.ShizukuClipboardBridge
 import com.sameerasw.airsync.utils.ClipboardSyncManager
 import com.sameerasw.airsync.utils.ClipboardUtil
 import com.sameerasw.airsync.utils.WebSocketUtil
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.launch
 
 /**
  * Notices copies made in other apps and sends them to the Mac, without Shizuku or adb.
@@ -56,18 +66,31 @@ class ClipboardAccessibilityService : AccessibilityService() {
     private var panelWindowId = NO_WINDOW
     private var lastClipTimestamp = 0L
     private var reader: View? = null
-    private var readerAddedAt = 0L
+    private var readerAddedAt = -MIN_READ_INTERVAL_MS
+    private var announcedMacClip = 0L
+
+    /** Clipboard sync switch: with it off nothing is read, so the app in front keeps its focus. */
+    @Volatile
+    private var clipboardSyncOn = true
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         copyWords = resources.getStringArray(R.array.clipboard_copy_words).map { it.lowercase() }
         copiedWords = resources.getStringArray(R.array.clipboard_copied_words).map { it.lowercase() }
         baseEventTypes = serviceInfo?.eventTypes ?: 0
+        scope.coroutineContext.cancelChildren()
+        scope.launch {
+            DataStoreManager.getInstance(applicationContext).getClipboardSyncEnabled()
+                .catch { emit(true) }
+                .collect { clipboardSyncOn = it }
+        }
     }
 
     override fun onInterrupt() {}
 
     override fun onDestroy() {
+        scope.cancel()
         handler.removeCallbacksAndMessages(null)
         removeReader()
         super.onDestroy()
@@ -94,12 +117,7 @@ class ClipboardAccessibilityService : AccessibilityService() {
     private fun onSystemUiEvent(event: AccessibilityEvent) {
         when (event.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
-                if (event.windowId == panelWindowId || !isCopyPanel(event)) return
-                onPanelShown(event.windowId)
-                // The announcement below normally follows within ~350 ms and triggers the read;
-                // read anyway if it does not come
-                handler.removeCallbacks(fallbackRead)
-                handler.postDelayed(fallbackRead, ANNOUNCEMENT_WAIT_MS)
+                lookForPanel(event.windowId)
             }
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
                 if (event.windowId != panelWindowId) return
@@ -107,15 +125,41 @@ class ClipboardAccessibilityService : AccessibilityService() {
                     AccessibilityEvent.CONTENT_CHANGE_TYPE_CONTENT_DESCRIPTION == 0) return
                 if (event.source?.viewIdResourceName != ANNOUNCEMENT_ID) return
                 handler.removeCallbacks(fallbackRead)
+                // Writing a clip from the Mac is announced too, once; a second announcement is a
+                // copy made on the phone right after it
+                val received = ClipboardSyncManager.receivedFromMacAt()
+                if (ClipboardSyncManager.receivedFromMacRecently() && received != announcedMacClip) {
+                    announcedMacClip = received
+                    return
+                }
                 readSoon()
             }
         }
     }
 
     private fun onWindowsChanged(event: AccessibilityEvent) {
-        if (panelWindowId != NO_WINDOW && event.windowId == panelWindowId &&
-            event.windowChanges and AccessibilityEvent.WINDOWS_CHANGE_REMOVED != 0
-        ) onPanelGone()
+        val changes = event.windowChanges
+        if (changes and AccessibilityEvent.WINDOWS_CHANGE_REMOVED != 0) {
+            if (panelWindowId != NO_WINDOW && event.windowId == panelWindowId) onPanelGone()
+        } else if (changes and AccessibilityEvent.WINDOWS_CHANGE_ADDED != 0) {
+            // Second way to see the panel, in case its own window state change does not come
+            val added = windows.firstOrNull { it.id == event.windowId }
+            if (added?.type == AccessibilityWindowInfo.TYPE_SYSTEM) lookForPanel(event.windowId)
+        }
+    }
+
+    /** A new window may not expose its views yet, so it is looked at again a little later. */
+    private fun lookForPanel(windowId: Int, attempt: Int = 0) {
+        if (windowId == NO_WINDOW || windowId == panelWindowId) return
+        if (isCopyPanel(windowId)) {
+            onPanelShown(windowId)
+            // The announcement normally follows within ~350 ms and triggers the read; read anyway
+            // if it does not come (or came before the panel was recognised)
+            handler.removeCallbacks(fallbackRead)
+            handler.postDelayed(fallbackRead, ANNOUNCEMENT_WAIT_MS)
+        } else if (attempt < PANEL_LOOK_DELAYS_MS.size) {
+            handler.postDelayed({ lookForPanel(windowId, attempt + 1) }, PANEL_LOOK_DELAYS_MS[attempt])
+        }
     }
 
     private fun onPanelShown(windowId: Int) {
@@ -133,8 +177,22 @@ class ClipboardAccessibilityService : AccessibilityService() {
         watchContent(false)
     }
 
-    private val panelTimeout = Runnable { onPanelGone() }
-    private val fallbackRead = Runnable { readSoon() }
+    /** The panel stays for as long as it is used: stop watching only when it is really gone. */
+    private val panelTimeout = object : Runnable {
+        override fun run() {
+            val shown = try {
+                windows.any { it.id == panelWindowId }
+            } catch (_: Exception) {
+                false
+            }
+            if (shown) handler.postDelayed(this, PANEL_WATCH_MS) else onPanelGone()
+        }
+    }
+
+    // The panel without an announcement: our own write of a clip from the Mac also brings it up
+    private val fallbackRead = Runnable {
+        if (!ClipboardSyncManager.receivedFromMacRecently()) readSoon()
+    }
 
     /** Content changes from every app are only wanted while the panel is shown. */
     private fun watchContent(on: Boolean) {
@@ -147,10 +205,13 @@ class ClipboardAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun isCopyPanel(event: AccessibilityEvent): Boolean {
-        event.source?.let { if (hasClipboardId(it)) return true }
-        val root = windows.firstOrNull { it.id == event.windowId }?.root ?: return false
-        return hasClipboardId(root)
+    private fun isCopyPanel(windowId: Int): Boolean {
+        val root = try {
+            windows.firstOrNull { it.id == windowId }?.root
+        } catch (_: Exception) {
+            null
+        } ?: return false
+        return root.packageName?.toString() == SYSTEM_UI && hasClipboardId(root)
     }
 
     private fun hasClipboardId(root: AccessibilityNodeInfo): Boolean {
@@ -169,12 +230,11 @@ class ClipboardAccessibilityService : AccessibilityService() {
     private fun readSoon() {
         if (!WebSocketUtil.isConnected()) return
         if (ShizukuClipboardBridge.isActive) return
-        // Our own write of a clip from the Mac also brings up the panel
-        if (ClipboardSyncManager.receivedFromMacRecently()) return
+        if (!clipboardSyncOn) return
         if (getSystemService(KeyguardManager::class.java)?.isDeviceLocked == true) return
         handler.removeCallbacks(readThroughOverlay)
         // Taking focus at most once per MIN_READ_INTERVAL_MS; a trigger inside it is deferred
-        val sinceLast = System.currentTimeMillis() - readerAddedAt
+        val sinceLast = SystemClock.elapsedRealtime() - readerAddedAt
         val wait = if (sinceLast < MIN_READ_INTERVAL_MS) MIN_READ_INTERVAL_MS - sinceLast else READ_DELAY_MS
         handler.postDelayed(readThroughOverlay, wait)
     }
@@ -204,7 +264,7 @@ class ClipboardAccessibilityService : AccessibilityService() {
         try {
             getSystemService(WindowManager::class.java).addView(view, params)
             reader = view
-            readerAddedAt = System.currentTimeMillis()
+            readerAddedAt = SystemClock.elapsedRealtime()
             handler.postDelayed(focusTimeout, FOCUS_TIMEOUT_MS)
         } catch (e: Exception) {
             Log.w(TAG, "Clipboard reader overlay not added (${e.javaClass.simpleName}); using the activity")
@@ -236,7 +296,7 @@ class ClipboardAccessibilityService : AccessibilityService() {
             val text = (item.text ?: item.htmlText)?.toString()
             if (text.isNullOrBlank()) return
             val sensitive = ClipboardUtil.isSensitive(clip.description)
-            Log.i(TAG, "Copy on the phone (read in ${System.currentTimeMillis() - readerAddedAt} ms)")
+            Log.i(TAG, "Copy on the phone (read in ${SystemClock.elapsedRealtime() - readerAddedAt} ms)")
             ClipboardSyncManager.onShizukuClipboard(applicationContext, text, sensitive)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to read clipboard", e)
@@ -258,6 +318,7 @@ class ClipboardAccessibilityService : AccessibilityService() {
 
     private fun onAppEvent(event: AccessibilityEvent, pkg: String) {
         if (pkg == packageName || isGameApp(pkg)) return
+        if (!clipboardSyncOn) return
         if (!WebSocketUtil.isConnected()) return
         if (ShizukuClipboardBridge.isActive) return
         if (event.eventTime - lastEventTime < EVENT_DEBOUNCE_MS) return
@@ -332,6 +393,7 @@ class ClipboardAccessibilityService : AccessibilityService() {
         private const val ANNOUNCEMENT_ID = "com.android.systemui:id/clipboard_announcement_live_region"
         private const val NO_WINDOW = -1
         private const val MAX_PANEL_NODES = 60
+        private val PANEL_LOOK_DELAYS_MS = longArrayOf(100L, 250L)
         private const val PANEL_WATCH_MS = 15_000L
         private const val MAX_CLIP_AGE_MS = 3_000L
         private const val FOCUS_TIMEOUT_MS = 400L
