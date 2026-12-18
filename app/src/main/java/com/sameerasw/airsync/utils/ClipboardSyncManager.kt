@@ -208,6 +208,9 @@ object ClipboardSyncManager {
     fun receivedFromMacRecently(): Boolean =
         SystemClock.elapsedRealtime() - lastReceivedAt < INCOMING_PANEL_MS
 
+    /** When the last clip from the Mac arrived (elapsed realtime), to tell one from the next. */
+    fun receivedFromMacAt(): Long = lastReceivedAt
+
     fun onShizukuClipboard(context: Context, text: String, sensitive: Boolean = false) {
         if (text.isBlank()) return
         val sinceReceived = SystemClock.elapsedRealtime() - lastReceivedAt
