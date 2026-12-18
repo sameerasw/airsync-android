@@ -8,7 +8,9 @@ import com.sameerasw.airsync.utils.MacDeviceStatusManager
 import com.sameerasw.airsync.utils.MacRemoteActions
 import com.sameerasw.airsync.utils.WebSocketUtil
 import com.sameerasw.island.sdk.HostInfo
+import com.sameerasw.island.sdk.IslandCardShape
 import com.sameerasw.island.sdk.IslandHostHandle
+import com.sameerasw.island.sdk.IslandSurfaceKey
 import com.sameerasw.island.sdk.compose.ComposeIslandProviderService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -60,7 +62,7 @@ class AirSyncIslandService : ComposeIslandProviderService() {
                 )
             }.distinctUntilChanged().collect { next ->
                 state.value = next
-                val content = AirSyncIslandPayload.build(applicationContext, next)
+                val content = AirSyncIslandPayload.build(applicationContext, next, info.supportsCardShapes)
                 host.publish(content.payload, content.assets)
             }
         }
@@ -82,11 +84,22 @@ class AirSyncIslandService : ComposeIslandProviderService() {
         }
     }
 
-    override fun hasExpandedContent(itemKey: String): Boolean = itemKey == AirSyncIslandPayload.ITEM_KEY
+    override fun hasExpandedContent(itemKey: String): Boolean = 
+        itemKey == AirSyncIslandPayload.ITEM_KEY || itemKey == IslandSurfaceKey.brief(AirSyncIslandPayload.ITEM_KEY) ||
+            IslandSurfaceKey.isCard(itemKey)
 
     @Composable
     override fun ExpandedContent(itemKey: String) {
         val current by state.collectAsState()
+        if (IslandSurfaceKey.isCard(itemKey)) {
+            AirSyncIslandCard(
+                state = current,
+                host = hostInfoState.value,
+                square = IslandSurfaceKey.cardShape(itemKey) == IslandCardShape.SQUARE,
+                onSnapshot = { host?.snapshot(itemKey, it) },
+            )
+            return
+        }
         AirSyncIslandExpanded(
             state = current,
             host = hostInfoState.value,
