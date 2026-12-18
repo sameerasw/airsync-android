@@ -930,6 +930,13 @@ object WebSocketUtil {
      * Internal logic to attempt auto-reconnection to the last known device.
      * Uses a dual strategy: proactive exponential backoff AND discovery-triggered.
      */
+    /** A known address of the last Mac is on a network this phone is directly on. */
+    private suspend fun macOnLink(ds: com.sameerasw.airsync.data.local.DataStoreManager): Boolean {
+        val last = ds.getLastConnectedDevice().first() ?: return false
+        val target = ds.getAllNetworkDeviceConnections().first().firstOrNull { it.deviceName == last.name } ?: return false
+        return target.networkConnections.values.flatMap { it.split(",") }.any { DeviceInfoUtil.onLinkWith(it) }
+    }
+
     private fun tryStartAutoReconnect(context: Context) {
         if (autoReconnectActive.get()) return // already running
         autoReconnectActive.set(true)
@@ -970,7 +977,9 @@ object WebSocketUtil {
                                 caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) == true
 
                         val expandNetworking = ds.getExpandNetworkingEnabled().first()
-                        val canAttemptWifiSocket = hasWifiOrVpn || expandNetworking
+                        // Or a known Mac address is on a network this phone is directly on: the phone's own hotspot
+                        // has mobile data as the active network
+                        val canAttemptWifiSocket = hasWifiOrVpn || expandNetworking || macOnLink(ds)
 
                         if (!isConnecting.get() && canAttemptWifiSocket) {
                             val last = ds.getLastConnectedDevice().first()
