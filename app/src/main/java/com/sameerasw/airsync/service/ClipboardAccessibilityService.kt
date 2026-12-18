@@ -228,7 +228,9 @@ class ClipboardAccessibilityService : AccessibilityService() {
     }
 
     private fun readSoon() {
-        if (!WebSocketUtil.isConnected()) return
+        // Also while the connection is being re-established: ClipboardSyncManager waits for it (30 s).
+        // Skipped here, a copy made then was lost without a trace.
+        if (!WebSocketUtil.recentlyConnected()) return
         if (ShizukuClipboardBridge.isActive) return
         if (!clipboardSyncOn) return
         if (getSystemService(KeyguardManager::class.java)?.isDeviceLocked == true) return
@@ -319,7 +321,7 @@ class ClipboardAccessibilityService : AccessibilityService() {
     private fun onAppEvent(event: AccessibilityEvent, pkg: String) {
         if (pkg == packageName || isGameApp(pkg)) return
         if (!clipboardSyncOn) return
-        if (!WebSocketUtil.isConnected()) return
+        if (!WebSocketUtil.recentlyConnected()) return
         if (ShizukuClipboardBridge.isActive) return
         if (event.eventTime - lastEventTime < EVENT_DEBOUNCE_MS) return
 
