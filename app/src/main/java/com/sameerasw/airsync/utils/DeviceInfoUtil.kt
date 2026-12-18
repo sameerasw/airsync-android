@@ -58,6 +58,47 @@ object DeviceInfoUtil {
         return null
     }
 
+    private val IPV4_LITERAL = Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")
+
+    /**
+     * This phone's address on the way to [peer] (an IPv4 literal), as the peer sees it: the source address the system
+     * picks for this app (connecting a UDP socket sends nothing). The "active network" address is not that one when
+     * the peer is on the phone's own hotspot (mobile data is active) or when a VPN app is on (its tunnel address).
+     *
+     */
+    fun addressFacing(peer: String): Inet4Address? {
+        val ip = peer.trim()
+        if (!IPV4_LITERAL.matches(ip)) return null
+        return try {
+            java.net.DatagramSocket().use { s ->
+                s.connect(java.net.InetAddress.getByName(ip), 9)
+                (s.localAddress as? Inet4Address)?.takeIf { !it.isAnyLocalAddress && !it.isLoopbackAddress }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * True if [peer] is on a network this phone is directly on (Wi-Fi, its own hotspot, USB, Ethernet), whatever the
+     * active network is: the interface the system would send from has [peer] in its subnet.
+     */
+    fun onLinkWith(peer: String): Boolean {
+        val src = addressFacing(peer) ?: return false
+        val target = try { java.net.InetAddress.getByName(peer.trim()) as? Inet4Address } catch (_: Exception) { null } ?: return false
+        val prefix = try {
+            NetworkInterface.getByInetAddress(src)?.interfaceAddresses?.firstOrNull { it.address == src }?.networkPrefixLength?.toInt()
+        } catch (_: Exception) { null } ?: return false
+        return sameSubnet(src, target, prefix)
+    }
+
+    internal fun sameSubnet(a: Inet4Address, b: Inet4Address, prefix: Int): Boolean {
+        if (prefix !in 1..32) return false
+        val mask = if (prefix == 32) -1 else (-1 shl (32 - prefix))
+        fun Inet4Address.bits() = address.fold(0) { acc, byte -> (acc shl 8) or (byte.toInt() and 0xff) }
+        return (a.bits() and mask) == (b.bits() and mask)
+    }
+
     fun getWifiIpAddress(context: Context): String? {
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
