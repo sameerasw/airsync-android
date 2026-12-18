@@ -12,6 +12,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.sameerasw.airsync.domain.model.ConnectedDevice
 import com.sameerasw.airsync.domain.model.NetworkDeviceConnection
 import com.sameerasw.airsync.domain.model.NotificationApp
+import com.sameerasw.airsync.domain.model.mergeClientIps
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -811,7 +812,7 @@ class DataStoreManager(private val context: Context) {
             }
 
             // Add/update the new connection
-            existingConnections[ourIp] = clientIp
+            existingConnections[ourIp] = mergeClientIps(existingConnections[ourIp], clientIp)
 
             // Convert back to JSON
             val updatedJson = JSONObject(existingConnections).toString()
