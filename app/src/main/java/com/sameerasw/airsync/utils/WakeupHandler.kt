@@ -119,7 +119,7 @@ object WakeupHandler {
 
             if (ourIp != null) {
                 val networkDevice = networkDevices.firstOrNull { device ->
-                    cleanDeviceName(device.deviceName) == cleanMacName && device.getClientIpForNetwork(ourIp) == macIp
+                    cleanDeviceName(device.deviceName) == cleanMacName && device.getClientIpForNetwork(ourIp)?.split(",")?.contains(macIp) == true
                 }
                 if (networkDevice?.symmetricKey != null) return networkDevice.symmetricKey
             }
