@@ -333,8 +333,8 @@ class UdpDiscoveryBackend : DiscoveryBackend {
                 ds.getAllNetworkDeviceConnections().first()
             }
             connections.flatMap { connection ->
-                connection.networkConnections.values
-            }.toSet()
+                connection.networkConnections.values.flatMap { it.split(",") }
+            }.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
         } catch (e: Exception) {
             emptySet<String>()
         }
