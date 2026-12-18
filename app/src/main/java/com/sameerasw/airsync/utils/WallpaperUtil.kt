@@ -68,10 +68,11 @@ object WallpaperUtil {
             val base64String =
                 bitmapToBase64(resizedBitmap, Bitmap.CompressFormat.JPEG, JPEG_QUALITY)
 
+            // `bitmap` is not recycled: it can be WallpaperManager's cached default wallpaper, and a second
+            // call running at the same time would draw a freed bitmap and abort the process.
             if (resizedBitmap != bitmap) {
                 resizedBitmap.recycle()
             }
-            bitmap.recycle()
 
             Log.d(
                 TAG,
