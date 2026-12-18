@@ -40,6 +40,8 @@ object WebSocketUtil {
     private val isConnecting = AtomicBoolean(false)
 
     private fun updateConnectedStatus(status: Boolean) {
+        // Connected until now: copies made while it is being re-established are still read (see recentlyConnected)
+        if (status || isConnected.get()) lastConnectedAt.set(android.os.SystemClock.elapsedRealtime())
         isConnected.set(status)
         _connectionStateFlow.value = status
         notifyConnectionStatusListeners(status)
@@ -51,6 +53,13 @@ object WebSocketUtil {
             }
         }
     }
+
+    private const val RECENT_CONNECTION_MS = 120_000L
+    private val lastConnectedAt = java.util.concurrent.atomic.AtomicLong(0L)
+
+    /** Connected now, or until less than [RECENT_CONNECTION_MS] ago (being re-established). */
+    fun recentlyConnected(): Boolean = isConnected() ||
+        (lastConnectedAt.get() > 0 && android.os.SystemClock.elapsedRealtime() - lastConnectedAt.get() < RECENT_CONNECTION_MS)
 
     // Transport state: true after OkHttp onOpen, false after closing/failure/disconnect
     private val isSocketOpen = AtomicBoolean(false)
