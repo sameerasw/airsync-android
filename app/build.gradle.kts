@@ -72,6 +72,12 @@ android {
         buildConfigField("String", "MIN_MAC_APP_VERSION", "\"4.0.0\"")
         buildConfigField("int", "SHIZUKU_SERVICE_VERSION", "$versionCode")
     }
+
+    packaging {
+        jniLibs {
+            keepDebugSymbols.add("**/*.so")
+        }
+    }
 }
 
 dependencies {
