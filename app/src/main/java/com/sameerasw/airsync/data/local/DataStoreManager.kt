@@ -2,6 +2,7 @@ package com.sameerasw.airsync.data.local
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -12,6 +13,8 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.sameerasw.airsync.domain.model.ConnectedDevice
 import com.sameerasw.airsync.domain.model.NetworkDeviceConnection
 import com.sameerasw.airsync.domain.model.NotificationApp
+import com.sameerasw.airsync.domain.model.mergeClientIps
+import com.sameerasw.airsync.domain.model.withoutTailscaleIps
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -353,6 +356,25 @@ class DataStoreManager(private val context: Context) {
     suspend fun setExpandNetworkingEnabled(enabled: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[EXPAND_NETWORKING_ENABLED] = enabled
+            if (!enabled) removeSavedTailscaleIps(prefs)
+        }
+    }
+
+    private fun removeSavedTailscaleIps(prefs: MutablePreferences) {
+        val keys = prefs.asMap().keys.map { it.name }.filter { it.startsWith(NETWORK_CONNECTIONS_PREFIX) }
+        for (name in keys) {
+            val key = stringPreferencesKey(name)
+            val saved = try {
+                JSONObject(prefs[key] ?: continue)
+            } catch (_: Exception) {
+                continue
+            }
+            val cleaned = JSONObject()
+            saved.keys().forEach { network ->
+                val ips = withoutTailscaleIps(saved.getString(network))
+                if (ips.isNotEmpty()) cleaned.put(network, ips)
+            }
+            prefs[key] = cleaned.toString()
         }
     }
 
@@ -811,7 +833,9 @@ class DataStoreManager(private val context: Context) {
             }
 
             // Add/update the new connection
-            existingConnections[ourIp] = clientIp
+            val expandNetworking = preferences[EXPAND_NETWORKING_ENABLED] ?: false
+            existingConnections[ourIp] =
+                if (expandNetworking) mergeClientIps(existingConnections[ourIp], clientIp) else clientIp
 
             // Convert back to JSON
             val updatedJson = JSONObject(existingConnections).toString()
