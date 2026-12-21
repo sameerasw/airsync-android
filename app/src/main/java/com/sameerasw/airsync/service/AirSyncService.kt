@@ -12,6 +12,8 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
@@ -23,6 +25,7 @@ import com.sameerasw.airsync.data.local.DataStoreManager
 import com.sameerasw.airsync.utils.DiscoveryMode
 import com.sameerasw.airsync.data.ble.BleGattServer
 import com.sameerasw.airsync.utils.MacDeviceStatusManager
+import com.sameerasw.airsync.utils.MacModelMapper
 import com.sameerasw.airsync.utils.ShortcutUtil
 import com.sameerasw.airsync.utils.discovery.DiscoveryOrchestrator
 import com.sameerasw.airsync.utils.WebDavServer
@@ -84,6 +87,12 @@ class AirSyncService : Service() {
         scope.launch {
             dataStoreManager.getLiveUpdatesEnabled().collect { enabled ->
                 liveUpdatesEnabled = enabled
+                updateNotification()
+            }
+        }
+
+        scope.launch {
+            MacDeviceStatusManager.isMacLocked.collect {
                 updateNotification()
             }
         }
@@ -334,8 +343,18 @@ class AirSyncService : Service() {
             cachedLastDevice?.name,
             battery?.level,
             battery?.isCharging,
-            isLiveUpdateActive()
+            isLiveUpdateActive(),
+            MacDeviceStatusManager.isMacLocked.value
         ).joinToString("|")
+    }
+
+    private fun loadDeviceImage(resId: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeResource(resources, resId, bounds)
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= LARGE_ICON_PX) sample *= 2
+        val options = BitmapFactory.Options().apply { inSampleSize = sample }
+        return BitmapFactory.decodeResource(resources, resId, options)
     }
 
     private fun isLiveUpdateActive(): Boolean =
@@ -396,6 +415,9 @@ class AirSyncService : Service() {
             if (liveUpdate) {
                 val level = macStatus?.battery?.level ?: -1
                 builder.setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                loadDeviceImage(MacModelMapper.getShareIconRes(lastDevice))?.let {
+                    builder.setLargeIcon(it)
+                }
                 builder.setWhen(System.currentTimeMillis())
                 builder.setShowWhen(false)
                 builder.addExtras(Bundle().apply {
@@ -405,6 +427,17 @@ class AirSyncService : Service() {
                     }
                 })
             }
+            if (!MacDeviceStatusManager.isMacLocked.value) {
+                val lockIntent = Intent(this, NotificationActionReceiver::class.java).apply {
+                    action = ACTION_LOCK_MAC
+                }
+                builder.addAction(
+                    R.drawable.rounded_lock_24,
+                    getString(R.string.action_lock_screen),
+                    PendingIntent.getBroadcast(this, 3, lockIntent, PendingIntent.FLAG_IMMUTABLE)
+                )
+            }
+
             builder.addAction(
                 R.drawable.rounded_link_off_24,
                 getString(R.string.disconnect),
@@ -459,6 +492,8 @@ class AirSyncService : Service() {
     companion object {
         private const val TAG = "AirSyncService"
         private const val CHANNEL_ID = "airsync_connection_channel"
+        const val ACTION_LOCK_MAC = "com.sameerasw.airsync.LOCK_MAC_FROM_NOTIFICATION"
+        private const val LARGE_ICON_PX = 256
         private const val LIVE_CHANNEL_ID = "airsync_live_update_channel"
         private const val EXTRA_SHORT_CRITICAL_TEXT = "android.shortCriticalText"
         private const val NOTIFICATION_ID = 4001
