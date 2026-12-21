@@ -354,6 +354,14 @@ class AirSyncRepositoryImpl(
         return dataStoreManager.getLiveUpdatesShowText()
     }
 
+    override suspend fun setSyncExistingNotifications(enabled: Boolean) {
+        dataStoreManager.setSyncExistingNotifications(enabled)
+    }
+
+    override fun getSyncExistingNotifications(): Flow<Boolean> {
+        return dataStoreManager.getSyncExistingNotifications()
+    }
+
     override suspend fun setHideNotificationWhenDisconnected(enabled: Boolean) {
         dataStoreManager.setHideNotificationWhenDisconnected(enabled)
     }

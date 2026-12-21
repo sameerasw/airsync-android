@@ -124,6 +124,7 @@ class DataStoreManager(private val context: Context) {
         private val NOTIFY_ON_CRASH = booleanPreferencesKey("notify_on_crash")
         private val LIVE_UPDATES_ENABLED = booleanPreferencesKey("live_updates_enabled")
         private val LIVE_UPDATES_SHOW_TEXT = booleanPreferencesKey("live_updates_show_text")
+        private val SYNC_EXISTING_NOTIFICATIONS = booleanPreferencesKey("sync_existing_notifications")
         private val HIDE_NOTIFICATION_WHEN_DISCONNECTED = booleanPreferencesKey("hide_notification_when_disconnected")
 
         private const val NETWORK_DEVICES_PREFIX = "network_device_"
@@ -755,6 +756,18 @@ class DataStoreManager(private val context: Context) {
     fun getLiveUpdatesShowText(): Flow<Boolean> {
         return context.dataStore.data.map { preferences ->
             preferences[LIVE_UPDATES_SHOW_TEXT] ?: true
+        }
+    }
+
+    suspend fun setSyncExistingNotifications(enabled: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[SYNC_EXISTING_NOTIFICATIONS] = enabled
+        }
+    }
+
+    fun getSyncExistingNotifications(): Flow<Boolean> {
+        return context.dataStore.data.map { preferences ->
+            preferences[SYNC_EXISTING_NOTIFICATIONS] ?: false
         }
     }
 

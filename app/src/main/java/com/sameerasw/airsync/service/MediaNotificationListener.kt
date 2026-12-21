@@ -23,6 +23,7 @@ import com.sameerasw.airsync.utils.WebSocketUtil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
@@ -37,6 +38,8 @@ class MediaNotificationListener : NotificationListenerService() {
         @Volatile
         private var serviceInstance: MediaNotificationListener? = null
         private const val TAG = "MediaNotificationListener"
+        private const val EXISTING_SYNC_DELAY_MS = 1500L
+        private const val EXISTING_SYNC_SPACING_MS = 75L
 
         // Flag to pause media listener when receiving playing media from Mac
         @Volatile
@@ -490,10 +493,44 @@ class MediaNotificationListener : NotificationListenerService() {
         }
 
         updateMediaInfo()
+        WebSocketUtil.registerConnectionStatusListener(existingSyncListener)
+    }
+
+    private val existingSyncListener: (Boolean) -> Unit = { connected ->
+        if (connected) {
+            serviceScope.launch {
+                delay(EXISTING_SYNC_DELAY_MS)
+                syncExistingNotifications()
+            }
+        }
+    }
+
+    fun syncExistingNotifications() {
+        serviceScope.launch {
+            if (!WebSocketUtil.isConnected()) return@launch
+            if (!dataStoreManager.getSyncExistingNotifications().first()) return@launch
+            val current = try {
+                activeNotifications
+            } catch (e: Exception) {
+                Log.w(TAG, "Unable to read active notifications: ${e.message}")
+                null
+            } ?: return@launch
+            current
+                .filter {
+                    it.notification.flags and
+                        (Notification.FLAG_ONGOING_EVENT or Notification.FLAG_GROUP_SUMMARY) == 0
+                }
+                .sortedBy { it.postTime }
+                .forEach {
+                    processNotificationForSync(it, existing = true)
+                    delay(EXISTING_SYNC_SPACING_MS)
+                }
+        }
     }
 
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
+        WebSocketUtil.unregisterConnectionStatusListener(existingSyncListener)
         Log.d(TAG, "Notification listener disconnected")
 
         serviceJob.cancel()
@@ -619,7 +656,7 @@ class MediaNotificationListener : NotificationListenerService() {
         }
     }
 
-    private fun processNotificationForSync(sbn: StatusBarNotification) {
+    private fun processNotificationForSync(sbn: StatusBarNotification, existing: Boolean = false) {
         serviceScope.launch {
             try {
                 // Skip notifications from AirSync itself to prevent feedback loops
@@ -686,7 +723,7 @@ class MediaNotificationListener : NotificationListenerService() {
                     }
 
                     // Check for duplicate notifications
-                    if (isDuplicateNotification(sbn.packageName, body)) {
+                    if (!existing && isDuplicateNotification(sbn.packageName, body)) {
                         Log.d(TAG, "Duplicate notification detected, skipping sync: $title")
                         return@launch
                     }
@@ -764,7 +801,8 @@ class MediaNotificationListener : NotificationListenerService() {
                             progress = progress,
                             progressMax = progressMax,
                             progressIndeterminate = progressIndeterminate,
-                            ongoing = ongoing
+                            ongoing = ongoing,
+                            existing = existing
                         )
                     )
 

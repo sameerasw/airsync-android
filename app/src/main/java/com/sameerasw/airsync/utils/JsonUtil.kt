@@ -124,7 +124,8 @@ object JsonUtil {
         progress: Int? = null,
         progressMax: Int? = null,
         progressIndeterminate: Boolean? = null,
-        ongoing: Boolean? = null
+        ongoing: Boolean? = null,
+        existing: Boolean = false
     ): String {
         val actionsJson = if (actions.isNotEmpty()) {
             val items = actions.joinToString(",") { (name, type) ->
@@ -138,11 +139,12 @@ object JsonUtil {
         val progressMaxJson = if (progressMax != null) ",\"progressMax\":$progressMax" else ""
         val progressIndeterminateJson = if (progressIndeterminate != null) ",\"progressIndeterminate\":$progressIndeterminate" else ""
         val ongoingJson = if (ongoing != null) ",\"ongoing\":$ongoing" else ""
+        val existingJson = if (existing) ",\"existing\":true" else ""
         return """{"type":"notification","data":{"id":"$id","title":"${escape(title)}","body":"${
             escape(
                 body
             )
-        }","app":"${escape(app)}","package":"${escape(packageName)}","priority":"$priority"$actionsJson$progressJson$progressMaxJson$progressIndeterminateJson$ongoingJson}}"""
+        }","app":"${escape(app)}","package":"${escape(packageName)}","priority":"$priority"$actionsJson$progressJson$progressMaxJson$progressIndeterminateJson$ongoingJson$existingJson}}"""
     }
 
     /**

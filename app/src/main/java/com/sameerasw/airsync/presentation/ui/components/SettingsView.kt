@@ -576,7 +576,6 @@ fun SettingsView(
 
                             IconToggleItem(
                                 title = stringResource(R.string.label_live_updates_show_text),
-                                description = stringResource(R.string.subtitle_live_updates_show_text),
                                 iconRes = R.drawable.outline_battery_full_24,
                                 isChecked = uiState.isLiveUpdatesShowTextEnabled,
                                 onCheckedChange = { enabled: Boolean ->
@@ -605,6 +604,15 @@ fun SettingsView(
                                         HapticUtil.performClick(haptics)
                                         viewModel.loadNotificationApps(context)
                                         showAppSelectionSheet = true
+                                    }
+                                )
+
+                                IconToggleItem(
+                                    title = stringResource(R.string.label_sync_existing_notifications),
+                                    iconRes = R.drawable.rounded_sync_desktop_24,
+                                    isChecked = uiState.isSyncExistingNotificationsEnabled,
+                                    onCheckedChange = { enabled: Boolean ->
+                                        viewModel.setSyncExistingNotifications(enabled)
                                     }
                                 )
                             }

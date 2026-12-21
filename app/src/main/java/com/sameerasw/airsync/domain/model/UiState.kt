@@ -56,6 +56,7 @@ data class UiState(
     val isLiveUpdatesEnabled: Boolean = false,
     val isLiveUpdatesShowTextEnabled: Boolean = true,
     val isHideNotificationWhenDisconnectedEnabled: Boolean = false,
+    val isSyncExistingNotificationsEnabled: Boolean = false,
     val isAppPaused: Boolean = false,
     val bleConnectionState: com.sameerasw.airsync.data.ble.BleGattServer.BleConnectionState = com.sameerasw.airsync.data.ble.BleGattServer.BleConnectionState.DISCONNECTED
 )
