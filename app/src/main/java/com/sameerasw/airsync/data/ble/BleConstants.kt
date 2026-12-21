@@ -43,13 +43,12 @@ object BleConstants {
 
     // Challenge-response auth (bleAuthVersion 2): hello carries the client nonce and is answered with
     // the server nonce, then the proof is answered with AUTH_SUCCESS plus the server's own proof.
-    // A raw token written on its own is the older, replayable scheme.
+    // A raw token written on its own is no longer accepted.
     const val AUTH_HELLO: Byte = 0x02
     const val AUTH_PROOF: Byte = 0x03
     const val AUTH_NONCE_BYTES = 16
     const val AUTH_PROOF_BYTES = 16
     const val AUTH_VERSION = 2
-    const val ALLOW_LEGACY_TOKEN_AUTH = true
 
     // Chunking
     const val MAX_MTU = 512

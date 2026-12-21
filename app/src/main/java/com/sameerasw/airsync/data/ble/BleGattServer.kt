@@ -525,12 +525,6 @@ class BleGattServer(private val context: Context) {
                     }
                 }
 
-                BleConstants.ALLOW_LEGACY_TOKEN_AUTH &&
-                    java.security.MessageDigest.isEqual(value, token.toByteArray(Charsets.UTF_8)) -> {
-                    Log.i(TAG, "BLE Auth Success (legacy token)")
-                    onAuthenticated(byteArrayOf(BleConstants.AUTH_SUCCESS))
-                }
-
                 else -> {
                     Log.w(TAG, "BLE Auth Failed! Unrecognised or wrong credentials.")
                     rejectAuth(device)
