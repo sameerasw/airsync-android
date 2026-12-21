@@ -13,6 +13,7 @@ import com.sameerasw.airsync.service.MediaNotificationListener
 
 object MediaControlUtil {
     private const val TAG = "MediaControlUtil"
+    private val PLAYING_STATES = setOf(PlaybackState.STATE_PLAYING, PlaybackState.STATE_BUFFERING)
 
     /**
      * Play or pause the current media
@@ -71,13 +72,17 @@ object MediaControlUtil {
             val sessions = try {
                 msm.getActiveSessions(ComponentName(context, MediaNotificationListener::class.java))
             } catch (e: SecurityException) {
-                emptyList()
+                null
             }
-            sessions.filter {
+            // Without notification access the sessions are invisible; an explicit pause key still
+            // works there and, unlike the toggle, cannot start playback
+            if (sessions == null) return sendMediaButtonEvent(context, KeyEvent.KEYCODE_MEDIA_PAUSE)
+            val playing = sessions.filter {
                 // Our own session mirrors the Mac's player: pausing it would go back to the Mac
-                it.packageName != context.packageName && it.playbackState?.state in setOf(PlaybackState.STATE_PLAYING, PlaybackState.STATE_BUFFERING)
-            }.forEach { it.transportControls.pause() }
-            true
+                it.packageName != context.packageName && it.playbackState?.state in PLAYING_STATES
+            }
+            playing.forEach { it.transportControls.pause() }
+            playing.isNotEmpty()
         } catch (e: Exception) {
             Log.e(TAG, "Error in pause: ${e.message}")
             false

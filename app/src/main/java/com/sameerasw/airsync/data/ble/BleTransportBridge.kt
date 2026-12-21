@@ -104,6 +104,8 @@ object BleTransportBridge {
             }
 
             action == "playPause" -> com.sameerasw.airsync.utils.MediaControlUtil.playPause(context)
+            action == "play" -> com.sameerasw.airsync.utils.MediaControlUtil.play(context)
+            action == "pause" -> com.sameerasw.airsync.utils.MediaControlUtil.pause(context)
             action == "next" -> com.sameerasw.airsync.utils.MediaControlUtil.skipNext(context)
             action == "previous" -> com.sameerasw.airsync.utils.MediaControlUtil.skipPrevious(
                 context
