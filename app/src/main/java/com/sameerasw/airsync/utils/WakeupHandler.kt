@@ -40,11 +40,11 @@ object WakeupHandler {
         val dataStoreManager = DataStoreManager.getInstance(context)
         val keys = storedKeys(dataStoreManager)
         for (keyBase64 in keys) {
-            val plain = try {
+            val plain = (try {
                 CryptoUtil.decryptMessage(enc, CryptoUtil.decodeKey(keyBase64))
             } catch (_: Exception) {
                 null
-            } ?: continue
+            }) ?: continue
             if (!ReplayGuard.firstSighting(enc)) return false
             val data = try {
                 JSONObject(plain)
