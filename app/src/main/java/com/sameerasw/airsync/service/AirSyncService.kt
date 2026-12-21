@@ -12,14 +12,20 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.content.res.Configuration
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Paint
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.util.Log
 import androidx.annotation.RequiresApi
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.toBitmap
 import androidx.core.app.NotificationCompat
 import com.sameerasw.airsync.MainActivity
 import com.sameerasw.airsync.R
@@ -358,6 +364,7 @@ class AirSyncService : Service() {
             battery?.isCharging,
             isLiveUpdateActive(),
             liveUpdatesShowText,
+            isNightMode(),
             macStatusMusicKey(),
             isNotificationHidden(),
             MacDeviceStatusManager.isMacLocked.value
@@ -365,12 +372,22 @@ class AirSyncService : Service() {
     }
 
     private fun loadDeviceImage(resId: Int): Bitmap? {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeResource(resources, resId, bounds)
-        var sample = 1
-        while (bounds.outWidth / (sample * 2) >= LARGE_ICON_PX) sample *= 2
-        val options = BitmapFactory.Options().apply { inSampleSize = sample }
-        return BitmapFactory.decodeResource(resources, resId, options)
+        val drawable = ContextCompat.getDrawable(this, resId) ?: return null
+        val ratio = drawable.intrinsicHeight.toFloat() / drawable.intrinsicWidth.coerceAtLeast(1)
+        val bitmap = drawable.toBitmap(LARGE_ICON_PX, (LARGE_ICON_PX * ratio).toInt().coerceAtLeast(1))
+        if (isNightMode()) return bitmap
+        val inverted = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
+        val paint = Paint().apply { colorFilter = ColorMatrixColorFilter(INVERT_RGB) }
+        Canvas(inverted).drawBitmap(bitmap, 0f, 0f, paint)
+        return inverted
+    }
+
+    private fun isNightMode(): Boolean =
+        resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        updateNotification()
     }
 
     private fun macStatusMusicKey(): String {
@@ -463,7 +480,7 @@ class AirSyncService : Service() {
             if (liveUpdate) {
                 val level = macStatus?.battery?.level ?: -1
                 builder.setPriority(NotificationCompat.PRIORITY_DEFAULT)
-                loadDeviceImage(MacModelMapper.getShareIconRes(lastDevice))?.let {
+                loadDeviceImage(MacModelMapper.getPreviewRes(lastDevice))?.let {
                     builder.setLargeIcon(it)
                 }
                 builder.setWhen(System.currentTimeMillis())
@@ -575,6 +592,14 @@ class AirSyncService : Service() {
         private const val CHANNEL_ID = "airsync_connection_channel"
         const val ACTION_LOCK_MAC = "com.sameerasw.airsync.LOCK_MAC_FROM_NOTIFICATION"
         private const val LARGE_ICON_PX = 256
+        private val INVERT_RGB = ColorMatrix(
+            floatArrayOf(
+                -1f, 0f, 0f, 0f, 255f,
+                0f, -1f, 0f, 0f, 255f,
+                0f, 0f, -1f, 0f, 255f,
+                0f, 0f, 0f, 1f, 0f
+            )
+        )
         private const val BATTERY_LOW_PCT = 25
         private const val BATTERY_CRITICAL_PCT = 15
         private const val BATTERY_YELLOW = 0xFFFFC107.toInt()
