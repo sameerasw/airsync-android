@@ -4,10 +4,12 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import com.sameerasw.airsync.utils.MacRemoteActions
 import com.sameerasw.airsync.utils.WebSocketUtil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * Receives notification actions and updates sync/connection state and notifications.
@@ -43,6 +45,10 @@ class NotificationActionReceiver : BroadcastReceiver() {
             AirSyncService.ACTION_DISCONNECT -> {
                 Log.d(TAG, "Disconnecting from notification")
                 WebSocketUtil.disconnect(context, manual = true)
+            }
+
+            AirSyncService.ACTION_LOCK_MAC -> {
+                scope.launch { MacRemoteActions.sendRemoteAction(MacRemoteActions.LOCK_SCREEN) }
             }
 
             ACTION_CANCEL_TRANSFER -> {
