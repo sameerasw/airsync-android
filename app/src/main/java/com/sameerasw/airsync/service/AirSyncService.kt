@@ -14,10 +14,12 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.util.Log
+import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import com.sameerasw.airsync.MainActivity
 import com.sameerasw.airsync.R
@@ -383,6 +385,7 @@ class AirSyncService : Service() {
             PendingIntent.getBroadcast(this, 1, disconnectIntent, PendingIntent.FLAG_IMMUTABLE)
 
         val liveUpdate = isLiveUpdateActive()
+        var batteryProgress: Pair<Int, Boolean>? = null
         val builder = NotificationCompat.Builder(this, if (liveUpdate) LIVE_CHANNEL_ID else CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_laptop_24)
             .setPriority(NotificationCompat.PRIORITY_MIN)
@@ -408,8 +411,10 @@ class AirSyncService : Service() {
             val statusText = when {
                 pct == null -> getString(R.string.island_connected)
                 battery.isCharging -> getString(R.string.island_battery_charging, pct)
+                pct < BATTERY_CRITICAL_PCT -> getString(R.string.battery_low_percent, pct)
                 else -> getString(R.string.battery_percent, pct)
             }
+            batteryProgress = pct?.let { it to (battery?.isCharging == true) }
             builder.setContentText(statusText)
 
             if (liveUpdate) {
@@ -462,7 +467,29 @@ class AirSyncService : Service() {
             builder.setContentText(getString(R.string.no_device_connected))
         }
 
-        return builder.build()
+        val notification = builder.build()
+        val progress = batteryProgress
+        if (liveUpdate && progress != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            return applyBatteryProgress(notification, progress.first, progress.second)
+        }
+        return notification
+    }
+
+    @RequiresApi(Build.VERSION_CODES.BAKLAVA)
+    private fun applyBatteryProgress(notification: Notification, level: Int, charging: Boolean): Notification {
+        val segment = Notification.ProgressStyle.Segment(100).apply {
+            when {
+                level < BATTERY_CRITICAL_PCT -> setColor(BATTERY_RED)
+                level < BATTERY_LOW_PCT -> setColor(BATTERY_YELLOW)
+            }
+        }
+        val style = Notification.ProgressStyle()
+            .setProgressSegments(listOf(segment))
+            .setProgress(level)
+        if (charging) {
+            style.setProgressTrackerIcon(Icon.createWithResource(this, R.drawable.ic_bolt_24))
+        }
+        return Notification.Builder.recoverBuilder(this, notification).setStyle(style).build()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -494,6 +521,10 @@ class AirSyncService : Service() {
         private const val CHANNEL_ID = "airsync_connection_channel"
         const val ACTION_LOCK_MAC = "com.sameerasw.airsync.LOCK_MAC_FROM_NOTIFICATION"
         private const val LARGE_ICON_PX = 256
+        private const val BATTERY_LOW_PCT = 25
+        private const val BATTERY_CRITICAL_PCT = 15
+        private const val BATTERY_YELLOW = 0xFFFFC107.toInt()
+        private const val BATTERY_RED = 0xFFE53935.toInt()
         private const val LIVE_CHANNEL_ID = "airsync_live_update_channel"
         private const val EXTRA_SHORT_CRITICAL_TEXT = "android.shortCriticalText"
         private const val NOTIFICATION_ID = 4001
