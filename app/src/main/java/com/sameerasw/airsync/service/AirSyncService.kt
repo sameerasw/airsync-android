@@ -12,9 +12,20 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Paint
+import android.graphics.drawable.Icon
 import android.os.Build
+import android.os.Bundle
 import android.os.IBinder
 import android.util.Log
+import androidx.annotation.RequiresApi
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.toBitmap
 import androidx.core.app.NotificationCompat
 import com.sameerasw.airsync.MainActivity
 import com.sameerasw.airsync.R
@@ -22,6 +33,7 @@ import com.sameerasw.airsync.data.local.DataStoreManager
 import com.sameerasw.airsync.utils.DiscoveryMode
 import com.sameerasw.airsync.data.ble.BleGattServer
 import com.sameerasw.airsync.utils.MacDeviceStatusManager
+import com.sameerasw.airsync.utils.MacModelMapper
 import com.sameerasw.airsync.utils.ShortcutUtil
 import com.sameerasw.airsync.utils.discovery.DiscoveryOrchestrator
 import com.sameerasw.airsync.utils.WebDavServer
@@ -60,6 +72,11 @@ class AirSyncService : Service() {
 
     private var cachedLastDevice: com.sameerasw.airsync.domain.model.ConnectedDevice? = null
     private var lastNotificationKey: String? = null
+    private var liveUpdatesEnabled = false
+    private var liveUpdatesShowText = true
+    private var hideWhenDisconnected = false
+    private var inForeground = false
+    private var foregroundSatisfied = false
 
     override fun onCreate() {
         super.onCreate()
@@ -75,6 +92,33 @@ class AirSyncService : Service() {
         scope.launch {
             dataStoreManager.getLastConnectedDevice().collect { device ->
                 cachedLastDevice = device
+                updateNotification()
+            }
+        }
+
+        scope.launch {
+            dataStoreManager.getLiveUpdatesEnabled().collect { enabled ->
+                liveUpdatesEnabled = enabled
+                updateNotification()
+            }
+        }
+
+        scope.launch {
+            dataStoreManager.getLiveUpdatesShowText().collect { enabled ->
+                liveUpdatesShowText = enabled
+                updateNotification()
+            }
+        }
+
+        scope.launch {
+            dataStoreManager.getHideNotificationWhenDisconnected().collect { enabled ->
+                hideWhenDisconnected = enabled
+                updateNotification()
+            }
+        }
+
+        scope.launch {
+            MacDeviceStatusManager.isMacLocked.collect {
                 updateNotification()
             }
         }
@@ -120,15 +164,7 @@ class AirSyncService : Service() {
         Log.d(TAG, "Starting AirSync scanning mode")
         isScanning = true
         connectedDeviceName = null
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_ID,
-                buildNotification(),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, buildNotification())
-        }
+        promoteToForeground()
 
         scope.launch {
             val dataStoreManager = DataStoreManager.getInstance(applicationContext)
@@ -182,6 +218,7 @@ class AirSyncService : Service() {
     }
 
     private fun promoteToForeground() {
+        if (isNotificationHidden() && foregroundSatisfied) return
         try {
             val notification = buildNotification()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -193,9 +230,17 @@ class AirSyncService : Service() {
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
+            inForeground = true
+            foregroundSatisfied = true
+            if (isNotificationHidden()) dropForegroundNotification()
         } catch (e: Exception) {
             Log.e(TAG, "Error promoting to foreground", e)
         }
+    }
+
+    private fun dropForegroundNotification() {
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        inForeground = false
     }
 
     private fun handleAppForeground() {
@@ -221,15 +266,7 @@ class AirSyncService : Service() {
         }
         Log.d(TAG, "Starting AirSync foreground service (connected)")
         isScanning = false
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_ID,
-                buildNotification(),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, buildNotification())
-        }
+        promoteToForeground()
 
         scope.launch {
             val dataStoreManager = DataStoreManager.getInstance(applicationContext)
@@ -301,6 +338,16 @@ class AirSyncService : Service() {
             }
             val notificationManager = getSystemService(NotificationManager::class.java)
             notificationManager?.createNotificationChannel(channel)
+
+            val liveChannel = NotificationChannel(
+                LIVE_CHANNEL_ID,
+                "AirSync Live Updates",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Shows AirSync status as a live update while connected"
+                setShowBadge(false)
+            }
+            notificationManager?.createNotificationChannel(liveChannel)
         }
     }
 
@@ -314,13 +361,61 @@ class AirSyncService : Service() {
             BleGattServer.isAnyAuthenticated(),
             cachedLastDevice?.name,
             battery?.level,
-            battery?.isCharging
+            battery?.isCharging,
+            isLiveUpdateActive(),
+            liveUpdatesShowText,
+            isNightMode(),
+            macStatusMusicKey(),
+            isNotificationHidden(),
+            MacDeviceStatusManager.isMacLocked.value
         ).joinToString("|")
     }
+
+    private fun loadDeviceImage(resId: Int): Bitmap? {
+        val drawable = ContextCompat.getDrawable(this, resId) ?: return null
+        val ratio = drawable.intrinsicHeight.toFloat() / drawable.intrinsicWidth.coerceAtLeast(1)
+        val bitmap = drawable.toBitmap(LARGE_ICON_PX, (LARGE_ICON_PX * ratio).toInt().coerceAtLeast(1))
+        if (isNightMode()) return bitmap
+        val inverted = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
+        val paint = Paint().apply { colorFilter = ColorMatrixColorFilter(INVERT_RGB) }
+        Canvas(inverted).drawBitmap(bitmap, 0f, 0f, paint)
+        return inverted
+    }
+
+    private fun isNightMode(): Boolean =
+        resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        updateNotification()
+    }
+
+    private fun macStatusMusicKey(): String {
+        val music = MacDeviceStatusManager.macDeviceStatus.value?.music
+        return "${music?.isPlaying}|${music?.title}|${music?.artist}"
+    }
+
+    private fun isConnectedToDevice(): Boolean =
+        (WebSocketUtil.isConnected() || BleGattServer.isAnyAuthenticated()) && cachedLastDevice != null
+
+    private fun isNotificationHidden(): Boolean = hideWhenDisconnected && !isConnectedToDevice()
+
+    private fun isLiveUpdateActive(): Boolean =
+        liveUpdatesEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA &&
+            WebSocketUtil.isConnected() && cachedLastDevice != null
 
     private fun updateNotification() {
         if (notificationKey() == lastNotificationKey) return
         try {
+            if (isNotificationHidden()) {
+                lastNotificationKey = notificationKey()
+                if (inForeground) dropForegroundNotification()
+                return
+            }
+            if (!inForeground && foregroundSatisfied) {
+                promoteToForeground()
+                return
+            }
             val notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
             notificationManager.notify(NOTIFICATION_ID, buildNotification())
         } catch (e: Exception) {
@@ -339,7 +434,15 @@ class AirSyncService : Service() {
         val disconnectPendingIntent =
             PendingIntent.getBroadcast(this, 1, disconnectIntent, PendingIntent.FLAG_IMMUTABLE)
 
-        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+        val liveUpdate = isLiveUpdateActive()
+        var batteryProgress: Pair<Int, Boolean>? = null
+        val builder = NotificationCompat.Builder(
+            this,
+            when {
+                liveUpdate -> LIVE_CHANNEL_ID
+                else -> CHANNEL_ID
+            }
+        )
             .setSmallIcon(R.drawable.ic_laptop_24)
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setOngoing(true)
@@ -356,17 +459,61 @@ class AirSyncService : Service() {
 
         if (isConnected && lastDevice != null) {
             val name = lastDevice.name
-            builder.setContentTitle(getString(R.string.app_name))
-            
-            val batteryText = macStatus?.let { status ->
-                val level = status.battery.level
-                if (level >= 0) {
-                    val pct = level.coerceIn(0, 100)
-                    if (status.battery.isCharging) " ($pct% Charging)" else " ($pct%)"
-                } else ""
-            } ?: ""
+            builder.setContentTitle(name)
 
-            builder.setContentText(getString(R.string.connected_to_device, name) + batteryText)
+            val battery = macStatus?.battery
+            val pct = battery?.level?.takeIf { it >= 0 }?.coerceIn(0, 100)
+            val batteryText = when {
+                pct == null -> getString(R.string.island_connected)
+                battery.isCharging -> getString(R.string.island_battery_charging, pct)
+                pct < BATTERY_CRITICAL_PCT -> getString(R.string.battery_low_percent, pct)
+                else -> getString(R.string.battery_percent, pct)
+            }
+            val music = macStatus?.music?.takeIf { it.isPlaying && it.title.isNotBlank() }
+            if (music != null) {
+                val info = if (music.artist.isBlank()) music.title else "${music.title} · ${music.artist}"
+                builder.setSubText(getString(R.string.now_playing_line, info))
+            }
+            batteryProgress = pct?.let { it to (battery?.isCharging == true) }
+            builder.setContentText(batteryText)
+
+            if (liveUpdate) {
+                val level = macStatus?.battery?.level ?: -1
+                builder.setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                loadDeviceImage(MacModelMapper.getPreviewRes(lastDevice))?.let {
+                    builder.setLargeIcon(it)
+                }
+                builder.setWhen(System.currentTimeMillis())
+                builder.setShowWhen(false)
+                builder.addExtras(Bundle().apply {
+                    putBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING, true)
+                    if (level >= 0 && liveUpdatesShowText) {
+                        putString(EXTRA_SHORT_CRITICAL_TEXT, "${level.coerceIn(0, 100)}%")
+                    }
+                })
+            }
+            if (!MacDeviceStatusManager.isMacLocked.value) {
+                val lockIntent = Intent(this, NotificationActionReceiver::class.java).apply {
+                    action = ACTION_LOCK_MAC
+                }
+                builder.addAction(
+                    R.drawable.rounded_lock_24,
+                    getString(R.string.action_lock_screen),
+                    PendingIntent.getBroadcast(this, 3, lockIntent, PendingIntent.FLAG_IMMUTABLE)
+                )
+            }
+
+            val remoteIntent = Intent(this, MainActivity::class.java).apply {
+                action = ShortcutUtil.DASH_ACTION_REMOTE
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }
+            builder.addAction(
+                R.drawable.rounded_gamepad_circle_up_24,
+                getString(R.string.tab_remote),
+                PendingIntent.getActivity(this, 4, remoteIntent, PendingIntent.FLAG_IMMUTABLE)
+            )
+
             builder.addAction(
                 R.drawable.rounded_link_off_24,
                 getString(R.string.disconnect),
@@ -391,7 +538,29 @@ class AirSyncService : Service() {
             builder.setContentText(getString(R.string.no_device_connected))
         }
 
-        return builder.build()
+        val notification = builder.build()
+        val progress = batteryProgress
+        if (liveUpdate && progress != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            return applyBatteryProgress(notification, progress.first, progress.second)
+        }
+        return notification
+    }
+
+    @RequiresApi(Build.VERSION_CODES.BAKLAVA)
+    private fun applyBatteryProgress(notification: Notification, level: Int, charging: Boolean): Notification {
+        val segment = Notification.ProgressStyle.Segment(100).apply {
+            when {
+                level < BATTERY_CRITICAL_PCT -> setColor(BATTERY_RED)
+                level < BATTERY_LOW_PCT -> setColor(BATTERY_YELLOW)
+            }
+        }
+        val style = Notification.ProgressStyle()
+            .setProgressSegments(listOf(segment))
+            .setProgress(level)
+        if (charging) {
+            style.setProgressTrackerIcon(Icon.createWithResource(this, R.drawable.ic_bolt_24))
+        }
+        return Notification.Builder.recoverBuilder(this, notification).setStyle(style).build()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -421,6 +590,22 @@ class AirSyncService : Service() {
     companion object {
         private const val TAG = "AirSyncService"
         private const val CHANNEL_ID = "airsync_connection_channel"
+        const val ACTION_LOCK_MAC = "com.sameerasw.airsync.LOCK_MAC_FROM_NOTIFICATION"
+        private const val LARGE_ICON_PX = 256
+        private val INVERT_RGB = ColorMatrix(
+            floatArrayOf(
+                -1f, 0f, 0f, 0f, 255f,
+                0f, -1f, 0f, 0f, 255f,
+                0f, 0f, -1f, 0f, 255f,
+                0f, 0f, 0f, 1f, 0f
+            )
+        )
+        private const val BATTERY_LOW_PCT = 25
+        private const val BATTERY_CRITICAL_PCT = 15
+        private const val BATTERY_YELLOW = 0xFFFFC107.toInt()
+        private const val BATTERY_RED = 0xFFE53935.toInt()
+        private const val LIVE_CHANNEL_ID = "airsync_live_update_channel"
+        private const val EXTRA_SHORT_CRITICAL_TEXT = "android.shortCriticalText"
         private const val NOTIFICATION_ID = 4001
 
         const val ACTION_START_SCANNING = "com.sameerasw.airsync.START_SCANNING"

@@ -13,6 +13,7 @@ import com.sameerasw.airsync.service.MediaNotificationListener
 
 object MediaControlUtil {
     private const val TAG = "MediaControlUtil"
+    private val PLAYING_STATES = setOf(PlaybackState.STATE_PLAYING, PlaybackState.STATE_BUFFERING)
 
     /**
      * Play or pause the current media
@@ -36,6 +37,54 @@ object MediaControlUtil {
             }
         } catch (e: Exception) {
             Log.e(TAG, "Error in playPause: ${e.message}")
+            false
+        }
+    }
+
+    /**
+     * Explicit play: never toggles, so it cannot pause something that is already playing.
+     */
+    fun play(context: Context): Boolean {
+        return try {
+            val controller = getActiveMediaController(context)
+            if (controller != null) {
+                if (controller.playbackState?.state != PlaybackState.STATE_PLAYING) {
+                    controller.transportControls.play()
+                }
+                true
+            } else {
+                sendMediaButtonEvent(context, KeyEvent.KEYCODE_MEDIA_PLAY)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error in play: ${e.message}")
+            false
+        }
+    }
+
+    /**
+     * Explicit pause: only pauses media that is actually playing. With no active session it does
+     * nothing. The old toggle fallback (KEYCODE_MEDIA_PLAY_PAUSE to the last media app) started
+     * music whenever the Mac forwarded an automatic pause, e.g. headphones put back in their case.
+     */
+    fun pause(context: Context): Boolean {
+        return try {
+            val msm = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
+            val sessions = try {
+                msm.getActiveSessions(ComponentName(context, MediaNotificationListener::class.java))
+            } catch (e: SecurityException) {
+                null
+            }
+            // Without notification access the sessions are invisible; an explicit pause key still
+            // works there and, unlike the toggle, cannot start playback
+            if (sessions == null) return sendMediaButtonEvent(context, KeyEvent.KEYCODE_MEDIA_PAUSE)
+            val playing = sessions.filter {
+                // Our own session mirrors the Mac's player: pausing it would go back to the Mac
+                it.packageName != context.packageName && it.playbackState?.state in PLAYING_STATES
+            }
+            playing.forEach { it.transportControls.pause() }
+            playing.isNotEmpty()
+        } catch (e: Exception) {
+            Log.e(TAG, "Error in pause: ${e.message}")
             false
         }
     }
@@ -341,9 +390,11 @@ object MediaControlUtil {
                 emptyList()
             }
 
-            // Return the first active session that can handle transport controls
+            // Return the first active session that can handle transport controls. Our own session
+            // only mirrors what plays on the Mac: a command sent to it would go back to the Mac.
             activeSessions.firstOrNull { controller ->
-                controller.playbackState?.actions != 0L
+                controller.packageName != context.packageName &&
+                        controller.playbackState?.actions != 0L
             }
         } catch (e: Exception) {
             Log.e(TAG, "Error getting active media controller: ${e.message}")
@@ -356,6 +407,18 @@ object MediaControlUtil {
      */
     private fun sendMediaButtonEvent(context: Context, keyCode: Int): Boolean {
         return try {
+            // While our own session mirrors the Mac's player, Android would hand the key to it
+            // and the command would go back to the Mac
+            val sessionManager =
+                context.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
+            val mirroring = try {
+                sessionManager.getActiveSessions(ComponentName(context, MediaNotificationListener::class.java))
+                    .any { it.packageName == context.packageName }
+            } catch (_: SecurityException) {
+                false
+            }
+            if (mirroring) return false
+
             val audioManager =
                 context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
             val downEvent = KeyEvent(KeyEvent.ACTION_DOWN, keyCode)

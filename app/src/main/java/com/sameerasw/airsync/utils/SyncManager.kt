@@ -177,7 +177,7 @@ object SyncManager {
                     }
                 Log.d(TAG, "Using device name for sync: $deviceName")
 
-                val localIp = DeviceInfoUtil.getWifiIpAddress(context) ?: "Unknown"
+                val localIp = macFacingIp() ?: DeviceInfoUtil.getWifiIpAddress(context) ?: "Unknown"
                 val port = dataStoreManager.getPort().first().toIntOrNull() ?: 6996
                 val version = context.packageManager
                     .getPackageInfo(context.packageName, 0).versionName ?: "3.0.0"
@@ -294,6 +294,10 @@ object SyncManager {
         }
     }
 
+    /** The address the Mac sees this phone at, for the device info (see DeviceInfoUtil.addressFacing). */
+    private fun macFacingIp(): String? =
+        WebSocketUtil.currentIpAddress?.split(",")?.firstNotNullOfOrNull { DeviceInfoUtil.addressFacing(it)?.hostAddress }
+
     /**
      * Send updated device info immediately (used when user changes device name in the app).
      */
@@ -303,7 +307,7 @@ object SyncManager {
                 val ds = DataStoreManager(context)
                 val deviceName = name ?: ds.getDeviceName().first()
                     .ifBlank { DeviceInfoUtil.getDeviceName(context) }
-                val localIp = DeviceInfoUtil.getWifiIpAddress(context) ?: "Unknown"
+                val localIp = macFacingIp() ?: DeviceInfoUtil.getWifiIpAddress(context) ?: "Unknown"
                 val port = ds.getPort().first().toIntOrNull() ?: 6996
                 val version = try {
                     context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: ""

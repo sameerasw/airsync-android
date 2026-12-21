@@ -33,3 +33,17 @@ data class NetworkDeviceConnection(
         } else null
     }
 }
+
+/**
+ * The IPs to store for a desktop on one network. A reconnect often knows only the LAN IP (a discovered device's
+ * best IP, a wake-up), so keep the Tailscale (100.x) IP saved earlier: it is the only route off this network.
+ */
+fun withoutTailscaleIps(ips: String): String =
+    ips.split(",").map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("100.") }.joinToString(",")
+
+fun mergeClientIps(saved: String?, latest: String): String {
+    val latestIps = latest.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+    if (latestIps.any { it.startsWith("100.") }) return latestIps.joinToString(",")
+    val savedTailscale = saved.orEmpty().split(",").map { it.trim() }.filter { it.startsWith("100.") }
+    return (latestIps + savedTailscale).distinct().joinToString(",")
+}

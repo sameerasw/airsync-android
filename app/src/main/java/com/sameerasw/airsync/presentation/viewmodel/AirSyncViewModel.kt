@@ -1,5 +1,6 @@
 package com.sameerasw.airsync.presentation.viewmodel
 
+import com.sameerasw.airsync.service.MediaNotificationListener
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -280,6 +281,30 @@ class AirSyncViewModel(
         viewModelScope.launch {
             repository.getNotifyOnCrashEnabled().collect { enabled ->
                 _uiState.value = _uiState.value.copy(isNotifyOnCrashEnabled = enabled)
+            }
+        }
+
+        viewModelScope.launch {
+            repository.getLiveUpdatesEnabled().collect { enabled ->
+                _uiState.value = _uiState.value.copy(isLiveUpdatesEnabled = enabled)
+            }
+        }
+
+        viewModelScope.launch {
+            repository.getLiveUpdatesShowText().collect { enabled ->
+                _uiState.value = _uiState.value.copy(isLiveUpdatesShowTextEnabled = enabled)
+            }
+        }
+
+        viewModelScope.launch {
+            repository.getSyncExistingNotifications().collect { enabled ->
+                _uiState.value = _uiState.value.copy(isSyncExistingNotificationsEnabled = enabled)
+            }
+        }
+
+        viewModelScope.launch {
+            repository.getHideNotificationWhenDisconnected().collect { enabled ->
+                _uiState.value = _uiState.value.copy(isHideNotificationWhenDisconnectedEnabled = enabled)
             }
         }
 
@@ -804,6 +829,35 @@ class AirSyncViewModel(
         _uiState.value = _uiState.value.copy(isNotifyOnCrashEnabled = enabled)
         viewModelScope.launch {
             repository.setNotifyOnCrashEnabled(enabled)
+        }
+    }
+
+    fun setLiveUpdatesEnabled(enabled: Boolean) {
+        _uiState.value = _uiState.value.copy(isLiveUpdatesEnabled = enabled)
+        viewModelScope.launch {
+            repository.setLiveUpdatesEnabled(enabled)
+        }
+    }
+
+    fun setLiveUpdatesShowText(enabled: Boolean) {
+        _uiState.value = _uiState.value.copy(isLiveUpdatesShowTextEnabled = enabled)
+        viewModelScope.launch {
+            repository.setLiveUpdatesShowText(enabled)
+        }
+    }
+
+    fun setSyncExistingNotifications(enabled: Boolean) {
+        _uiState.value = _uiState.value.copy(isSyncExistingNotificationsEnabled = enabled)
+        viewModelScope.launch {
+            repository.setSyncExistingNotifications(enabled)
+            if (enabled) MediaNotificationListener.getInstance()?.syncExistingNotifications()
+        }
+    }
+
+    fun setHideNotificationWhenDisconnected(enabled: Boolean) {
+        _uiState.value = _uiState.value.copy(isHideNotificationWhenDisconnectedEnabled = enabled)
+        viewModelScope.launch {
+            repository.setHideNotificationWhenDisconnected(enabled)
         }
     }
 

@@ -151,4 +151,12 @@ interface AirSyncRepository {
 
     suspend fun setNotifyOnCrashEnabled(enabled: Boolean)
     fun getNotifyOnCrashEnabled(): Flow<Boolean>
+    suspend fun setLiveUpdatesEnabled(enabled: Boolean)
+    fun getLiveUpdatesEnabled(): Flow<Boolean>
+    suspend fun setLiveUpdatesShowText(enabled: Boolean)
+    fun getLiveUpdatesShowText(): Flow<Boolean>
+    suspend fun setSyncExistingNotifications(enabled: Boolean)
+    fun getSyncExistingNotifications(): Flow<Boolean>
+    suspend fun setHideNotificationWhenDisconnected(enabled: Boolean)
+    fun getHideNotificationWhenDisconnected(): Flow<Boolean>
 }

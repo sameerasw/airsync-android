@@ -51,8 +51,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.ui.graphics.Color
 import com.sameerasw.airsync.R
 import com.sameerasw.airsync.utils.HapticUtil
+import com.sameerasw.airsync.utils.InlineInstall
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -271,7 +274,27 @@ fun AboutSection(
                 OtherAppButton(
                     text = "Essentials",
                     iconRes = R.drawable.essentials_icon,
-                    onClick = { openUrl(context, "https://github.com/sameerasw/essentials") }
+                    onClick = {
+                        InlineInstall.openOrInstall(
+                            context,
+                            "com.sameerasw.essentials",
+                            "https://github.com/sameerasw/essentials",
+                            false
+                        )
+                    }
+                )
+                OtherAppButton(
+                    text = "Overcast",
+                    iconRes = R.drawable.overcast_icon,
+                    tinted = false,
+                    onClick = {
+                        InlineInstall.openOrInstall(
+                            context,
+                            "com.sameerasw.overcast",
+                            "https://play.google.com/store/apps/details?id=com.sameerasw.overcast",
+                            true
+                        )
+                    }
                 )
                 OtherAppButton(
                     text = "ZenZero",
@@ -342,6 +365,7 @@ private fun ActionButton(
 private fun OtherAppButton(
     text: String,
     iconRes: Int,
+    tinted: Boolean = true,
     onClick: () -> Unit
 ) {
     OutlinedButton(
@@ -352,7 +376,8 @@ private fun OtherAppButton(
         Icon(
             painterResource(id = iconRes),
             contentDescription = null,
-            modifier = Modifier.size(18.dp)
+            modifier = Modifier.size(18.dp),
+            tint = if (tinted) LocalContentColor.current else Color.Unspecified
         )
         Spacer(modifier = Modifier.width(8.dp))
         Text(text, style = MaterialTheme.typography.labelLarge)

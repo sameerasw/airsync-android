@@ -276,6 +276,17 @@ fun SettingsView(
                 )
 
                 IconToggleItem(
+                    title = "Live updates",
+                    description = "Status notification at a glance",
+                    iconRes = R.drawable.rounded_tips_and_updates_24,
+                    showToggle = false,
+                    onClick = {
+                        HapticUtil.performClick(haptics)
+                        onCategoryChange("Live updates")
+                    }
+                )
+
+                IconToggleItem(
                     title = "Notifications",
                     description = "Notifications and per-app settings",
                     iconRes = R.drawable.rounded_notifications_active_24,
@@ -540,6 +551,38 @@ fun SettingsView(
                                     viewModel.setNotifyOnCrashEnabled(enabled)
                                 }
                             )
+
+                            IconToggleItem(
+                                title = stringResource(R.string.label_hide_notification_when_disconnected),
+                                description = stringResource(R.string.subtitle_hide_notification_when_disconnected),
+                                iconRes = R.drawable.rounded_notifications_active_24,
+                                descriptionColor = MaterialTheme.colorScheme.error,
+                                isChecked = uiState.isHideNotificationWhenDisconnectedEnabled,
+                                onCheckedChange = { enabled: Boolean ->
+                                    viewModel.setHideNotificationWhenDisconnected(enabled)
+                                }
+                            )
+                        }
+                        "Live updates" -> {
+                            IconToggleItem(
+                                title = stringResource(R.string.label_live_updates),
+                                description = stringResource(R.string.subtitle_live_updates),
+                                iconRes = R.drawable.rounded_tips_and_updates_24,
+                                isChecked = uiState.isLiveUpdatesEnabled,
+                                onCheckedChange = { enabled: Boolean ->
+                                    viewModel.setLiveUpdatesEnabled(enabled)
+                                }
+                            )
+
+                            IconToggleItem(
+                                title = stringResource(R.string.label_live_updates_show_text),
+                                iconRes = R.drawable.outline_battery_full_24,
+                                isChecked = uiState.isLiveUpdatesShowTextEnabled,
+                                onCheckedChange = { enabled: Boolean ->
+                                    viewModel.setLiveUpdatesShowText(enabled)
+                                },
+                                enabled = uiState.isLiveUpdatesEnabled
+                            )
                         }
                         "Notifications" -> {
                             NotificationSyncCard(
@@ -561,6 +604,15 @@ fun SettingsView(
                                         HapticUtil.performClick(haptics)
                                         viewModel.loadNotificationApps(context)
                                         showAppSelectionSheet = true
+                                    }
+                                )
+
+                                IconToggleItem(
+                                    title = stringResource(R.string.label_sync_existing_notifications),
+                                    iconRes = R.drawable.rounded_sync_desktop_24,
+                                    isChecked = uiState.isSyncExistingNotificationsEnabled,
+                                    onCheckedChange = { enabled: Boolean ->
+                                        viewModel.setSyncExistingNotifications(enabled)
                                     }
                                 )
                             }
