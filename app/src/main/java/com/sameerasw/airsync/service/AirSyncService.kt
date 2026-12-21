@@ -403,15 +403,14 @@ class AirSyncService : Service() {
             builder.setContentTitle(getString(R.string.app_name))
             builder.setSubText(name)
 
-            val batteryText = macStatus?.let { status ->
-                val level = status.battery.level
-                if (level >= 0) {
-                    val pct = level.coerceIn(0, 100)
-                    if (status.battery.isCharging) " ($pct% Charging)" else " ($pct%)"
-                } else ""
-            } ?: ""
-
-            builder.setContentText(getString(R.string.connected_to_device, name) + batteryText)
+            val battery = macStatus?.battery
+            val pct = battery?.level?.takeIf { it >= 0 }?.coerceIn(0, 100)
+            val statusText = when {
+                pct == null -> getString(R.string.island_connected)
+                battery.isCharging -> getString(R.string.island_battery_charging, pct)
+                else -> getString(R.string.battery_percent, pct)
+            }
+            builder.setContentText(statusText)
 
             if (liveUpdate) {
                 val level = macStatus?.battery?.level ?: -1
