@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 
 /**
  * Shared logic for processing wake-up requests from Mac clients.
@@ -15,11 +16,87 @@ import kotlinx.coroutines.launch
 object WakeupHandler {
     private const val TAG = "WakeupHandler"
 
+    private const val MAX_WAKEUP_AGE_MS = 10 * 60 * 1000L
+
+    suspend fun processWakeupMessage(context: Context, json: JSONObject) {
+        val enc = json.optString("enc")
+        if (enc.isNotEmpty()) {
+            if (!processEncryptedWakeup(context, enc)) {
+                Log.w(TAG, "Ignoring wake-up request that could not be authenticated")
+            }
+            return
+        }
+        val data = json.optJSONObject("data") ?: json
+        processWakeupRequest(
+            context,
+            data.optString("macIP", data.optString("macIp", "")),
+            data.optInt("macPort", 6996),
+            data.optString("macName", "Mac")
+        )
+    }
+
+    // The Mac seals the request with the shared key, so any stored key that opens it identifies the Mac.
+    private suspend fun processEncryptedWakeup(context: Context, enc: String): Boolean {
+        val dataStoreManager = DataStoreManager.getInstance(context)
+        val keys = storedKeys(dataStoreManager)
+        for (keyBase64 in keys) {
+            val plain = try {
+                CryptoUtil.decryptMessage(enc, CryptoUtil.decodeKey(keyBase64))
+            } catch (_: Exception) {
+                null
+            } ?: continue
+            if (!ReplayGuard.firstSighting(enc)) return false
+            val data = try {
+                JSONObject(plain)
+            } catch (_: Exception) {
+                return false
+            }
+            val sentAt = data.optLong("ts", 0L)
+            if (kotlin.math.abs(System.currentTimeMillis() - sentAt) > MAX_WAKEUP_AGE_MS) return false
+            processWakeupRequest(
+                context,
+                data.optString("macIP", ""),
+                data.optInt("macPort", 6996),
+                data.optString("macName", "Mac"),
+                authenticatedKey = keyBase64
+            )
+            return true
+        }
+        return false
+    }
+
+    private suspend fun storedKeys(dataStoreManager: DataStoreManager): List<String> {
+        val keys = mutableListOf<String>()
+        dataStoreManager.getLastConnectedDevice().first()?.symmetricKey?.let { keys += it }
+        dataStoreManager.getAllNetworkDeviceConnections().first().forEach { device ->
+            device.symmetricKey?.let { keys += it }
+        }
+        return keys.distinct()
+    }
+
+    // An unauthenticated (older Mac) request may only point at an address already saved for that Mac.
+    private suspend fun isSavedMacAddress(
+        dataStoreManager: DataStoreManager,
+        macIp: String,
+        macName: String
+    ): Boolean {
+        val cleanName = cleanDeviceName(macName)
+        val last = dataStoreManager.getLastConnectedDevice().first()
+        if (last != null && cleanDeviceName(last.name) == cleanName &&
+            last.ipAddress.split(",").map { it.trim() }.contains(macIp)
+        ) return true
+        return dataStoreManager.getAllNetworkDeviceConnections().first().any { device ->
+            cleanDeviceName(device.deviceName) == cleanName &&
+                device.networkConnections.values.any { ips -> ips.split(",").map { it.trim() }.contains(macIp) }
+        }
+    }
+
     suspend fun processWakeupRequest(
         context: Context,
         macIp: String,
         macPort: Int,
-        macName: String
+        macName: String,
+        authenticatedKey: String? = null
     ) {
         try {
             Log.i(TAG, "Processing wake-up request from $macName at $macIp:$macPort")
@@ -41,9 +118,13 @@ object WakeupHandler {
                 return
             }
 
-            // Look up stored encryption key
-            val encryptionKey =
-                findStoredEncryptionKey(context, dataStoreManager, macIp, macPort, macName)
+            if (authenticatedKey == null && !isSavedMacAddress(dataStoreManager, macIp, macName)) {
+                Log.w(TAG, "Ignoring unauthenticated wake-up request for an address not saved for $macName")
+                return
+            }
+
+            val encryptionKey = authenticatedKey
+                ?: findStoredEncryptionKey(context, dataStoreManager, macIp, macPort, macName)
 
             if (encryptionKey == null) {
                 Log.w(TAG, "No stored encryption key found for $macName at $macIp:$macPort")

@@ -68,7 +68,7 @@ object JsonUtil {
             ""
         }
         val bleTokenJson = if (bleAuthToken != null) {
-            ""","bleAuthToken":"$bleAuthToken""""
+            ""","bleAuthToken":"$bleAuthToken","bleAuthVersion":${com.sameerasw.airsync.data.ble.BleConstants.AUTH_VERSION}"""
         } else {
             ""
         }

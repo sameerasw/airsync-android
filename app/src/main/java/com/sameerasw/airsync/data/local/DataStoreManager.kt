@@ -14,10 +14,14 @@ import com.sameerasw.airsync.domain.model.ConnectedDevice
 import com.sameerasw.airsync.domain.model.NetworkDeviceConnection
 import com.sameerasw.airsync.domain.model.NotificationApp
 import com.sameerasw.airsync.domain.model.mergeClientIps
+import com.sameerasw.airsync.utils.KeyVault
 import com.sameerasw.airsync.domain.model.withoutTailscaleIps
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "airsync_settings")
@@ -64,8 +68,10 @@ class DataStoreManager(private val context: Context) {
         private val DEVICE_BOUND_KEYS = setOf(
             SHIZUKU_CLIPBOARD_CONSENT.name,
             EXTERNAL_CONTROL_TOKEN.name,
-            EXTERNAL_CONTROL_ENABLED.name
+            EXTERNAL_CONTROL_ENABLED.name,
+            LAST_CONNECTED_SYMMETRIC_KEY.name
         )
+        private const val PAIRING_KEY_SUFFIX = "_symmetric_key"
         private val ICON_SYNC_COUNT = stringPreferencesKey("icon_sync_count")
         private val LAST_ICON_SYNC_DATE = stringPreferencesKey("last_icon_sync_date")
         private val USER_MANUALLY_DISCONNECTED = booleanPreferencesKey("user_manually_disconnected")
@@ -138,6 +144,7 @@ class DataStoreManager(private val context: Context) {
         fun getInstance(context: Context): DataStoreManager {
             return instance ?: DataStoreManager(context).also {
                 instance = it
+                CoroutineScope(Dispatchers.IO).launch { it.encryptStoredPairingKeys() }
             }
         }
     }
@@ -360,6 +367,23 @@ class DataStoreManager(private val context: Context) {
         }
     }
 
+    suspend fun encryptStoredPairingKeys() {
+        try {
+            context.dataStore.edit { prefs ->
+                prefs.asMap().entries
+                    .filter { (key, value) ->
+                        value is String && !KeyVault.isEncrypted(value) &&
+                            (key.name == LAST_CONNECTED_SYMMETRIC_KEY.name || key.name.endsWith(PAIRING_KEY_SUFFIX))
+                    }
+                    .forEach { (key, value) ->
+                        prefs[stringPreferencesKey(key.name)] = KeyVault.encrypt(value as String)
+                    }
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("DataStoreManager", "Could not encrypt stored pairing keys", e)
+        }
+    }
+
     private fun removeSavedTailscaleIps(prefs: MutablePreferences) {
         val keys = prefs.asMap().keys.map { it.name }.filter { it.startsWith(NETWORK_CONNECTIONS_PREFIX) }
         for (name in keys) {
@@ -504,7 +528,7 @@ class DataStoreManager(private val context: Context) {
             preferences[LAST_CONNECTED_TIMESTAMP] = device.lastConnected.toString()
             preferences[LAST_CONNECTED_PC_PLUS] = device.isPlus
             device.symmetricKey?.let {
-                preferences[LAST_CONNECTED_SYMMETRIC_KEY] = it
+                preferences[LAST_CONNECTED_SYMMETRIC_KEY] = KeyVault.encrypt(it)
             }
             device.model?.let {
                 preferences[LAST_CONNECTED_MODEL] = it
@@ -529,7 +553,7 @@ class DataStoreManager(private val context: Context) {
             val port = preferences[LAST_CONNECTED_PC_PORT]
             val timestamp = preferences[LAST_CONNECTED_TIMESTAMP]
             val isPlus = preferences[LAST_CONNECTED_PC_PLUS] ?: false
-            val symmetricKey = preferences[LAST_CONNECTED_SYMMETRIC_KEY]
+            val symmetricKey = preferences[LAST_CONNECTED_SYMMETRIC_KEY]?.let { KeyVault.decrypt(it) }
             val model = preferences[LAST_CONNECTED_MODEL]
             val deviceType = preferences[LAST_CONNECTED_DEVICE_TYPE]
             val lastSyncTime = preferences[LAST_SYNC_TIME]?.toLongOrNull()
@@ -848,7 +872,7 @@ class DataStoreManager(private val context: Context) {
                 isPlus
             symmetricKey?.let {
                 preferences[stringPreferencesKey("${NETWORK_DEVICES_PREFIX}${deviceName}_symmetric_key")] =
-                    it
+                    KeyVault.encrypt(it)
             }
             model?.let {
                 preferences[stringPreferencesKey("${NETWORK_DEVICES_PREFIX}${deviceName}_model")] =
@@ -876,6 +900,7 @@ class DataStoreManager(private val context: Context) {
                     ?: false
             val symmetricKey =
                 preferences[stringPreferencesKey("${NETWORK_DEVICES_PREFIX}${deviceName}_symmetric_key")]
+                    ?.let { KeyVault.decrypt(it) }
             val model =
                 preferences[stringPreferencesKey("${NETWORK_DEVICES_PREFIX}${deviceName}_model")]
             val deviceType =
@@ -940,6 +965,7 @@ class DataStoreManager(private val context: Context) {
                         ?: false
                 val symmetricKey =
                     preferences[stringPreferencesKey("${NETWORK_DEVICES_PREFIX}${deviceName}_symmetric_key")]
+                        ?.let { KeyVault.decrypt(it) }
                 val model =
                     preferences[stringPreferencesKey("${NETWORK_DEVICES_PREFIX}${deviceName}_model")]
                 val deviceType =
@@ -1000,7 +1026,7 @@ class DataStoreManager(private val context: Context) {
         val mutedArray = org.json.JSONArray()
 
         prefs.asMap().forEach { (key, value) ->
-            if (key.name in DEVICE_BOUND_KEYS) return@forEach
+            if (key.name in DEVICE_BOUND_KEYS || key.name.endsWith(PAIRING_KEY_SUFFIX)) return@forEach
             try {
                 // If string looks like an embedded image or is very large, skip
                 if (value is String) {
@@ -1084,7 +1110,7 @@ class DataStoreManager(private val context: Context) {
                 val keys = prefsObj.keys()
                 while (keys.hasNext()) {
                     val keyName = keys.next()
-                    if (keyName in DEVICE_BOUND_KEYS) continue
+                    if (keyName in DEVICE_BOUND_KEYS || keyName.endsWith(PAIRING_KEY_SUFFIX)) continue
                     try {
                         val entry = prefsObj.getJSONObject(keyName)
                         val type = entry.optString("type", "string")

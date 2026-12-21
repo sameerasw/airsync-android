@@ -312,10 +312,15 @@ object WebSocketUtil {
                                 Log.d(TAG, "RAW WebSocket message received: ${text}...")
                                 val key = currentSymmetricKey
                                 val decryptedMessage = if (key != null) {
-                                    CryptoUtil.decryptMessage(text, key) ?: run {
+                                    val plain = CryptoUtil.decryptMessage(text, key) ?: run {
                                         Log.e(TAG, "Dropping WebSocket message that failed to decrypt")
                                         return
                                     }
+                                    if (!ReplayGuard.firstSighting(text)) {
+                                        Log.w(TAG, "Dropping replayed WebSocket message")
+                                        return
+                                    }
+                                    plain
                                 } else {
                                     text
                                 }

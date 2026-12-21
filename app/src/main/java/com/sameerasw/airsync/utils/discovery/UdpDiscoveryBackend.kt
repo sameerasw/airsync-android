@@ -220,13 +220,8 @@ class UdpDiscoveryBackend : DiscoveryBackend {
                 }
 
                 "wakeUpRequest" -> {
-                    val data = if (json.has("data")) json.getJSONObject("data") else json
-                    val macIp = data.optString("macIP", data.optString("macIp", ""))
-                    val macPort = data.optInt("macPort", 6996)
-                    val macName = data.optString("macName", "Mac")
-
                     CoroutineScope(Dispatchers.IO).launch {
-                        WakeupHandler.processWakeupRequest(context, macIp, macPort, macName)
+                        WakeupHandler.processWakeupMessage(context, json)
                     }
                 }
             }

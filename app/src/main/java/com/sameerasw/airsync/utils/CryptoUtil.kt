@@ -62,3 +62,20 @@ object CryptoUtil {
     }
 }
 
+
+object ReplayGuard {
+    private const val CAPACITY = 4096
+    private const val NONCE_BASE64_CHARS = 16
+
+    private val seen = object : LinkedHashMap<String, Boolean>(CAPACITY, 0.75f, false) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?): Boolean =
+            size > CAPACITY
+    }
+
+    /** False if this message's GCM nonce (its first 12 bytes) was already accepted. */
+    @Synchronized
+    fun firstSighting(base64Message: String): Boolean {
+        if (base64Message.length <= NONCE_BASE64_CHARS) return false
+        return seen.put(base64Message.substring(0, NONCE_BASE64_CHARS), true) == null
+    }
+}
