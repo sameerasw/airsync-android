@@ -124,6 +124,7 @@ import com.sameerasw.airsync.presentation.ui.modifiers.progressiveBlur
 import com.sameerasw.airsync.presentation.viewmodel.AirSyncViewModel
 import com.sameerasw.airsync.utils.ClipboardSyncManager
 import com.sameerasw.airsync.utils.HapticUtil
+import com.sameerasw.airsync.utils.TabNavigator
 import com.sameerasw.airsync.utils.JsonUtil
 import com.sameerasw.airsync.utils.MacDeviceStatusManager
 import com.sameerasw.airsync.utils.WebSocketMessageHandler
@@ -229,6 +230,12 @@ fun AirSyncMainScreen(
         rememberPagerState(
             initialPage = initialPage,
             pageCount = { if (uiState.isConnected) 4 else 2 })
+
+    LaunchedEffect(Unit) {
+        TabNavigator.requests.collect { page ->
+            if (page < pagerState.pageCount) pagerState.animateScrollToPage(page)
+        }
+    }
 
     LaunchedEffect(pagerState.currentPage) {
         activeSettingsCategory = null
