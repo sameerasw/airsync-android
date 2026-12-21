@@ -29,6 +29,16 @@ object BleTransportBridge {
         }
     }
 
+    // The proof of knowing the token for one challenge; label is 'C' for the client's, 'S' for the server's.
+    fun authProof(label: Char, token: String, clientNonce: ByteArray, serverNonce: ByteArray): ByteArray {
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+        mac.init(javax.crypto.spec.SecretKeySpec(token.toByteArray(Charsets.UTF_8), "HmacSHA256"))
+        mac.update(label.code.toByte())
+        mac.update(clientNonce)
+        mac.update(serverNonce)
+        return mac.doFinal().copyOf(BleConstants.AUTH_PROOF_BYTES)
+    }
+
     // --- Outbound (Android -> Mac) ---
 
     fun sendNotification(pkg: String, appName: String, title: String, text: String) {

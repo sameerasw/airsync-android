@@ -169,39 +169,13 @@ class WakeupService : Service() {
                         try {
                             val jsonRequest = JSONObject(body)
 
-                            // Handle nested JSON structure from Mac
-                            val macIp: String
-                            val macPort: Int
-                            val macName: String
-
-                            if (jsonRequest.has("data")) {
-                                // Mac sends nested format: {"type": "wakeUpRequest", "data": {...}}
-                                val data = jsonRequest.getJSONObject("data")
-                                macIp = data.optString(
-                                    "macIP",
-                                    ""
-                                ) // Note: Mac uses "macIP" not "macIp"
-                                macPort = data.optInt("macPort", 6996)
-                                macName = data.optString("macName", "Mac")
-                            } else {
-                                // Fallback to flat structure
-                                macIp = jsonRequest.optString("macIp", "")
-                                macPort = jsonRequest.optInt("macPort", 6996)
-                                macName = jsonRequest.optString("macName", "Mac")
-                            }
-
                             // Send success response
                             val response =
                                 """{"status": "success", "message": "Wake-up request received"}"""
                             sendHttpResponse(output, 200, "OK", response)
 
                             // Process the wake-up request using centralized handler
-                            WakeupHandler.processWakeupRequest(
-                                this@WakeupService,
-                                macIp,
-                                macPort,
-                                macName
-                            )
+                            WakeupHandler.processWakeupMessage(this@WakeupService, jsonRequest)
                         } catch (e: Exception) {
                             Log.e(TAG, "Error parsing wake-up request", e)
                             val response = """{"status": "error", "message": "Invalid JSON"}"""

@@ -310,14 +310,20 @@ object WebSocketUtil {
 
                             override fun onMessage(webSocket: WebSocket, text: String) {
                                 Log.d(TAG, "RAW WebSocket message received: ${text}...")
-                                val decryptedMessage = currentSymmetricKey?.let { key ->
-                                    val decrypted = CryptoUtil.decryptMessage(text, key)
-                                    if (decrypted == null) Log.e(
-                                        TAG,
-                                        "FAILED TO DECRYPT WebSocket message!"
-                                    )
-                                    decrypted
-                                } ?: text
+                                val key = currentSymmetricKey
+                                val decryptedMessage = if (key != null) {
+                                    val plain = CryptoUtil.decryptMessage(text, key) ?: run {
+                                        Log.e(TAG, "Dropping WebSocket message that failed to decrypt")
+                                        return
+                                    }
+                                    if (!ReplayGuard.firstSighting(text)) {
+                                        Log.w(TAG, "Dropping replayed WebSocket message")
+                                        return
+                                    }
+                                    plain
+                                } else {
+                                    text
+                                }
 
                                 if (!handshakeCompleted.get()) {
                                     val handshakeOk = try {
