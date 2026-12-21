@@ -453,15 +453,9 @@ class InboundQuickShareConnection(
             outputStream.close()
             info.outputStream = null
 
-            // Clear IS_PENDING so file becomes visible in Downloads
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && info.uri != null) {
-                val values = ContentValues().apply {
-                    put(MediaStore.Downloads.IS_PENDING, 0)
-                }
-                context.contentResolver.update(info.uri!!, values, null, null)
-            }
-
-            onFileComplete?.invoke(info.name, id.toString(), true, info.uri)
+            val published = publishFile(info)
+            if (!published) discardFile(info)
+            onFileComplete?.invoke(info.name, id.toString(), published, if (published) info.uri else null)
 
             // Check if all files are finished
             if (transferredFiles.values.all { it.outputStream == null }) {
@@ -471,8 +465,52 @@ class InboundQuickShareConnection(
         }
     }
 
+    private fun publishFile(info: InternalFileInfo): Boolean {
+        val uri = info.uri ?: return true
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return true
+        return try {
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.IS_PENDING, 0)
+            }
+            val updated = context.contentResolver.update(uri, values, null, null) > 0
+            if (!updated) Log.e(TAG, "MediaStore refused to publish ${info.name}")
+            updated
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to publish ${info.name}", e)
+            false
+        }
+    }
+
+    private fun discardFile(info: InternalFileInfo) {
+        try {
+            info.outputStream?.close()
+        } catch (_: Exception) {
+        }
+        info.outputStream = null
+        try {
+            val uri = info.uri
+            if (uri != null) {
+                context.contentResolver.delete(uri, null, null)
+            } else {
+                info.file?.delete()
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to remove incomplete ${info.name}", e)
+        }
+    }
+
+    private fun discardIncompleteFiles() {
+        for ((id, info) in transferredFiles) {
+            if (info.outputStream == null) continue
+            Log.w(TAG, "Discarding incomplete file ${info.name} (${info.bytesTransferred}/${info.size} bytes)")
+            discardFile(info)
+            onFileComplete?.invoke(info.name, id.toString(), false, null)
+        }
+    }
+
     fun closeConnection() {
         isRunning = false
+        discardIncompleteFiles()
         try {
             super.close()
         } catch (_: Exception) {
