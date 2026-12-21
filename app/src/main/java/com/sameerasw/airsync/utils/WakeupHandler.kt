@@ -3,7 +3,6 @@ package com.sameerasw.airsync.utils
 import android.content.Context
 import android.util.Log
 import com.sameerasw.airsync.data.local.DataStoreManager
-import com.sameerasw.airsync.domain.model.ConnectedDevice
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -30,15 +29,17 @@ object WakeupHandler {
                 return
             }
 
+            if (!isLocalAddress(macIp) || macPort !in 1..65535) {
+                Log.w(TAG, "Ignoring wake-up request for a non-local address or invalid port")
+                return
+            }
+
             val dataStoreManager = DataStoreManager.getInstance(context)
 
             if (WebSocketUtil.isWifiConnected()) {
                 Log.d(TAG, "Already connected via Wi-Fi, ignoring wake-up request")
                 return
             }
-
-            // Clear manual disconnect flag since this is an external wake-up request
-            dataStoreManager.setUserManuallyDisconnected(false)
 
             // Look up stored encryption key
             val encryptionKey =
@@ -51,33 +52,9 @@ object WakeupHandler {
 
             Log.d(TAG, "Found stored encryption key for $macName")
 
-            // Update device information
-            val ourIp = DeviceInfoUtil.getWifiIpAddress(context)
-            if (ourIp != null) {
-                dataStoreManager.saveNetworkDeviceConnection(
-                    deviceName = macName,
-                    ourIp = ourIp,
-                    clientIp = macIp,
-                    port = macPort.toString(),
-                    isPlus = true,
-                    symmetricKey = encryptionKey,
-                    model = "Mac",
-                    deviceType = "desktop"
-                )
-
-                val connectedDevice = ConnectedDevice(
-                    name = macName,
-                    ipAddress = macIp,
-                    port = macPort.toString(),
-                    lastConnected = System.currentTimeMillis(),
-                    isPlus = true,
-                    symmetricKey = encryptionKey,
-                    model = "Mac",
-                    deviceType = "desktop"
-                )
-                dataStoreManager.saveLastConnectedDevice(connectedDevice)
-            }
-
+            // The wake-up message is not authenticated, so nothing is saved or cleared from it up front:
+            // the address is stored by the normal post-handshake path and the manual-disconnect flag is
+            // cleared only once the Mac has proven it holds the key.
             Log.d(TAG, "Attempting to connect to Mac at $macIp:$macPort")
             WebSocketUtil.connect(
                 context = context,
@@ -90,6 +67,7 @@ object WakeupHandler {
                         Log.i(TAG, "Successfully connected after wake-up")
                         CoroutineScope(Dispatchers.IO).launch {
                             try {
+                                dataStoreManager.setUserManuallyDisconnected(false)
                                 dataStoreManager.updateNetworkDeviceLastConnected(
                                     macName,
                                     System.currentTimeMillis()
@@ -141,6 +119,18 @@ object WakeupHandler {
             return null
         } catch (e: Exception) {
             return null
+        }
+    }
+
+    private val IPV4_LITERAL = Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")
+
+    private fun isLocalAddress(ip: String): Boolean {
+        if (!IPV4_LITERAL.matches(ip)) return false
+        return try {
+            val address = java.net.InetAddress.getByName(ip)
+            address.isSiteLocalAddress || address.isLinkLocalAddress || ip.startsWith("100.")
+        } catch (_: Exception) {
+            false
         }
     }
 

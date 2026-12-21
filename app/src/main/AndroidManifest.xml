@@ -109,7 +109,7 @@
         <activity
             android:name=".presentation.ui.activities.ClipboardActionActivity"
             android:excludeFromRecents="true"
-            android:exported="true"
+            android:exported="false"
             android:noHistory="true"
             android:taskAffinity=""
             android:theme="@style/Theme.AirSync.Transparent">
