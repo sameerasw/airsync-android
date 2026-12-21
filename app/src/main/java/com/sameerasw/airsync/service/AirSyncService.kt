@@ -401,7 +401,8 @@ class AirSyncService : Service() {
         if (isConnected && lastDevice != null) {
             val name = lastDevice.name
             builder.setContentTitle(getString(R.string.app_name))
-            
+            builder.setSubText(name)
+
             val batteryText = macStatus?.let { status ->
                 val level = status.battery.level
                 if (level >= 0) {
