@@ -21,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -42,7 +43,8 @@ fun IconToggleItem(
     onDisabledClick: (() -> Unit)? = null,
     showToggle: Boolean = true,
     onClick: (() -> Unit)? = null,
-    trailingIcon: Int? = null
+    trailingIcon: Int? = null,
+    descriptionColor: Color? = null
 ) {
     val haptics = LocalHapticFeedback.current
     var switchCenterOffset by remember { mutableStateOf(Offset.Zero) }
@@ -105,7 +107,7 @@ fun IconToggleItem(
                     Text(
                         text = description,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                        color = if (descriptionColor != null) descriptionColor else if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(
                             alpha = 0.38f
                         ),
                         modifier = Modifier.padding(top = 2.dp)

@@ -67,6 +67,10 @@ class AirSyncService : Service() {
     private var cachedLastDevice: com.sameerasw.airsync.domain.model.ConnectedDevice? = null
     private var lastNotificationKey: String? = null
     private var liveUpdatesEnabled = false
+    private var liveUpdatesShowText = true
+    private var hideWhenDisconnected = false
+    private var inForeground = false
+    private var foregroundSatisfied = false
 
     override fun onCreate() {
         super.onCreate()
@@ -89,6 +93,20 @@ class AirSyncService : Service() {
         scope.launch {
             dataStoreManager.getLiveUpdatesEnabled().collect { enabled ->
                 liveUpdatesEnabled = enabled
+                updateNotification()
+            }
+        }
+
+        scope.launch {
+            dataStoreManager.getLiveUpdatesShowText().collect { enabled ->
+                liveUpdatesShowText = enabled
+                updateNotification()
+            }
+        }
+
+        scope.launch {
+            dataStoreManager.getHideNotificationWhenDisconnected().collect { enabled ->
+                hideWhenDisconnected = enabled
                 updateNotification()
             }
         }
@@ -140,15 +158,7 @@ class AirSyncService : Service() {
         Log.d(TAG, "Starting AirSync scanning mode")
         isScanning = true
         connectedDeviceName = null
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_ID,
-                buildNotification(),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, buildNotification())
-        }
+        promoteToForeground()
 
         scope.launch {
             val dataStoreManager = DataStoreManager.getInstance(applicationContext)
@@ -202,6 +212,7 @@ class AirSyncService : Service() {
     }
 
     private fun promoteToForeground() {
+        if (isNotificationHidden() && foregroundSatisfied) return
         try {
             val notification = buildNotification()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -213,9 +224,17 @@ class AirSyncService : Service() {
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
+            inForeground = true
+            foregroundSatisfied = true
+            if (isNotificationHidden()) dropForegroundNotification()
         } catch (e: Exception) {
             Log.e(TAG, "Error promoting to foreground", e)
         }
+    }
+
+    private fun dropForegroundNotification() {
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        inForeground = false
     }
 
     private fun handleAppForeground() {
@@ -241,15 +260,7 @@ class AirSyncService : Service() {
         }
         Log.d(TAG, "Starting AirSync foreground service (connected)")
         isScanning = false
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_ID,
-                buildNotification(),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, buildNotification())
-        }
+        promoteToForeground()
 
         scope.launch {
             val dataStoreManager = DataStoreManager.getInstance(applicationContext)
@@ -346,6 +357,8 @@ class AirSyncService : Service() {
             battery?.level,
             battery?.isCharging,
             isLiveUpdateActive(),
+            liveUpdatesShowText,
+            isNotificationHidden(),
             MacDeviceStatusManager.isMacLocked.value
         ).joinToString("|")
     }
@@ -359,6 +372,11 @@ class AirSyncService : Service() {
         return BitmapFactory.decodeResource(resources, resId, options)
     }
 
+    private fun isConnectedToDevice(): Boolean =
+        (WebSocketUtil.isConnected() || BleGattServer.isAnyAuthenticated()) && cachedLastDevice != null
+
+    private fun isNotificationHidden(): Boolean = hideWhenDisconnected && !isConnectedToDevice()
+
     private fun isLiveUpdateActive(): Boolean =
         liveUpdatesEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA &&
             WebSocketUtil.isConnected() && cachedLastDevice != null
@@ -366,6 +384,15 @@ class AirSyncService : Service() {
     private fun updateNotification() {
         if (notificationKey() == lastNotificationKey) return
         try {
+            if (isNotificationHidden()) {
+                lastNotificationKey = notificationKey()
+                if (inForeground) dropForegroundNotification()
+                return
+            }
+            if (!inForeground && foregroundSatisfied) {
+                promoteToForeground()
+                return
+            }
             val notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
             notificationManager.notify(NOTIFICATION_ID, buildNotification())
         } catch (e: Exception) {
@@ -386,7 +413,13 @@ class AirSyncService : Service() {
 
         val liveUpdate = isLiveUpdateActive()
         var batteryProgress: Pair<Int, Boolean>? = null
-        val builder = NotificationCompat.Builder(this, if (liveUpdate) LIVE_CHANNEL_ID else CHANNEL_ID)
+        val builder = NotificationCompat.Builder(
+            this,
+            when {
+                liveUpdate -> LIVE_CHANNEL_ID
+                else -> CHANNEL_ID
+            }
+        )
             .setSmallIcon(R.drawable.ic_laptop_24)
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setOngoing(true)
@@ -427,7 +460,7 @@ class AirSyncService : Service() {
                 builder.setShowWhen(false)
                 builder.addExtras(Bundle().apply {
                     putBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING, true)
-                    if (level >= 0) {
+                    if (level >= 0 && liveUpdatesShowText) {
                         putString(EXTRA_SHORT_CRITICAL_TEXT, "${level.coerceIn(0, 100)}%")
                     }
                 })

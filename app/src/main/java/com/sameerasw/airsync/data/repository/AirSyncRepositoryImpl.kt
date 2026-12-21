@@ -345,4 +345,20 @@ class AirSyncRepositoryImpl(
     override fun getLiveUpdatesEnabled(): Flow<Boolean> {
         return dataStoreManager.getLiveUpdatesEnabled()
     }
+
+    override suspend fun setLiveUpdatesShowText(enabled: Boolean) {
+        dataStoreManager.setLiveUpdatesShowText(enabled)
+    }
+
+    override fun getLiveUpdatesShowText(): Flow<Boolean> {
+        return dataStoreManager.getLiveUpdatesShowText()
+    }
+
+    override suspend fun setHideNotificationWhenDisconnected(enabled: Boolean) {
+        dataStoreManager.setHideNotificationWhenDisconnected(enabled)
+    }
+
+    override fun getHideNotificationWhenDisconnected(): Flow<Boolean> {
+        return dataStoreManager.getHideNotificationWhenDisconnected()
+    }
 }
