@@ -123,7 +123,7 @@
     <string name="label_live_updates_show_text">Show text</string>
     <string name="subtitle_live_updates_show_text">Show the battery percentage on the status chip</string>
     <string name="label_hide_notification_when_disconnected">Hide notification when not connected</string>
-    <string name="subtitle_hide_notification_when_disconnected">Turning off may degrade background service</string>
+    <string name="subtitle_hide_notification_when_disconnected">Turning on may degrade background service</string>
     <string name="crash_notification_title">AirSync did an oopsie!</string>
     <string name="crash_notification_body">Share with the developer to help improve AirSync</string>
     <string name="crash_action_dismiss">Dismiss</string>
