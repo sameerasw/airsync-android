@@ -38,6 +38,7 @@ import com.sameerasw.airsync.utils.KeyguardHelper
 import com.sameerasw.airsync.utils.NotesRoleManager
 import com.sameerasw.airsync.utils.PermissionUtil
 import com.sameerasw.airsync.utils.ShortcutUtil
+import com.sameerasw.airsync.utils.TabNavigator
 import com.sameerasw.airsync.utils.discovery.DiscoveryOrchestrator
 import com.sameerasw.airsync.utils.WebSocketUtil
 import com.canerture.exceptionreport.handler.ExceptionReport
@@ -565,6 +566,10 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         setIntent(intent)
+
+        if (intent?.action == ShortcutUtil.DASH_ACTION_REMOTE) {
+            TabNavigator.requestPage(TabNavigator.PAGE_REMOTE)
+        }
 
         // Handle Notes Role intent
         handleNotesRoleIntent(intent)

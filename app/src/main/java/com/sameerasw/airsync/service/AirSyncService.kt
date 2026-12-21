@@ -358,6 +358,7 @@ class AirSyncService : Service() {
             battery?.isCharging,
             isLiveUpdateActive(),
             liveUpdatesShowText,
+            macStatusMusicKey(),
             isNotificationHidden(),
             MacDeviceStatusManager.isMacLocked.value
         ).joinToString("|")
@@ -370,6 +371,11 @@ class AirSyncService : Service() {
         while (bounds.outWidth / (sample * 2) >= LARGE_ICON_PX) sample *= 2
         val options = BitmapFactory.Options().apply { inSampleSize = sample }
         return BitmapFactory.decodeResource(resources, resId, options)
+    }
+
+    private fun macStatusMusicKey(): String {
+        val music = MacDeviceStatusManager.macDeviceStatus.value?.music
+        return "${music?.isPlaying}|${music?.title}|${music?.artist}"
     }
 
     private fun isConnectedToDevice(): Boolean =
@@ -436,19 +442,23 @@ class AirSyncService : Service() {
 
         if (isConnected && lastDevice != null) {
             val name = lastDevice.name
-            builder.setContentTitle(getString(R.string.app_name))
-            builder.setSubText(name)
+            builder.setContentTitle(name)
 
             val battery = macStatus?.battery
             val pct = battery?.level?.takeIf { it >= 0 }?.coerceIn(0, 100)
-            val statusText = when {
+            val batteryText = when {
                 pct == null -> getString(R.string.island_connected)
                 battery.isCharging -> getString(R.string.island_battery_charging, pct)
                 pct < BATTERY_CRITICAL_PCT -> getString(R.string.battery_low_percent, pct)
                 else -> getString(R.string.battery_percent, pct)
             }
+            val music = macStatus?.music?.takeIf { it.isPlaying && it.title.isNotBlank() }
+            if (music != null) {
+                val info = if (music.artist.isBlank()) music.title else "${music.title} · ${music.artist}"
+                builder.setSubText(getString(R.string.now_playing_line, info))
+            }
             batteryProgress = pct?.let { it to (battery?.isCharging == true) }
-            builder.setContentText(statusText)
+            builder.setContentText(batteryText)
 
             if (liveUpdate) {
                 val level = macStatus?.battery?.level ?: -1
@@ -475,6 +485,17 @@ class AirSyncService : Service() {
                     PendingIntent.getBroadcast(this, 3, lockIntent, PendingIntent.FLAG_IMMUTABLE)
                 )
             }
+
+            val remoteIntent = Intent(this, MainActivity::class.java).apply {
+                action = ShortcutUtil.DASH_ACTION_REMOTE
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }
+            builder.addAction(
+                R.drawable.rounded_gamepad_circle_up_24,
+                getString(R.string.tab_remote),
+                PendingIntent.getActivity(this, 4, remoteIntent, PendingIntent.FLAG_IMMUTABLE)
+            )
 
             builder.addAction(
                 R.drawable.rounded_link_off_24,
