@@ -3,6 +3,7 @@ package com.sameerasw.airsync.utils
 import android.content.Context
 import android.os.Environment
 import android.util.Log
+import com.sameerasw.airsync.data.local.DataStoreManager
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
@@ -25,6 +26,7 @@ import io.ktor.server.routing.head
 import io.ktor.server.routing.method
 import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
+import kotlinx.coroutines.flow.first
 import java.io.File
 import java.net.ServerSocket
 import java.net.URLDecoder
@@ -64,12 +66,13 @@ class WebDavServer(private val context: Context) {
                     // Catch-all: matches any path including root
                     route("{...}") {
                         method(HttpMethod.parse("PROPFIND")) {
-                            handle { handlePropfind(call) }
+                            handle { if (authorize(call)) handlePropfind(call) }
                         }
-                        get { handleGet(call) }
-                        head { handleHead(call) }
+                        get { if (authorize(call)) handleGet(call) }
+                        head { if (authorize(call)) handleHead(call) }
                         method(HttpMethod.Options) {
                             handle {
+                                if (!authorize(call)) return@handle
                                 call.response.header("Allow", "GET, HEAD, OPTIONS, PROPFIND")
                                 call.response.header("DAV", "1, 2")
                                 call.respond(HttpStatusCode.OK)
@@ -111,6 +114,38 @@ class WebDavServer(private val context: Context) {
      * joined with storageRoot via File(storageRoot, relativePath).
      * Trailing slashes are removed before file resolution.
      */
+    private suspend fun authorize(call: ApplicationCall): Boolean {
+        val remote = call.request.local.remoteAddress
+        if (isAllowedClient(remote)) return true
+        Log.w(TAG, "Rejected WebDAV request from $remote")
+        call.respond(HttpStatusCode.Forbidden)
+        return false
+    }
+
+    // Only the Mac this phone has an authenticated session with may read files; the server listens
+    // on every interface, so the caller's address is the only gate until a session credential exists.
+    private suspend fun isAllowedClient(remote: String): Boolean {
+        if (!WebSocketUtil.isConnected()) return false
+        val allowed = mutableSetOf<String>()
+        WebSocketUtil.currentIpAddress?.let { allowed += it.split(",") }
+        DataStoreManager.getInstance(context).getLastConnectedDevice().first()
+            ?.let { allowed += it.ipAddress.split(",") }
+        val client = normalizeHost(remote)
+        return allowed.any { normalizeHost(it) == client }
+    }
+
+    private fun normalizeHost(host: String): String = host.trim().removePrefix("::ffff:")
+
+    private fun resolveFile(relativePath: String): File? {
+        return try {
+            val root = storageRoot.canonicalFile
+            val file = File(root, relativePath).canonicalFile
+            if (file == root || file.path.startsWith(root.path + File.separator)) file else null
+        } catch (_: java.io.IOException) {
+            null
+        }
+    }
+
     private fun resolveRequestPath(call: ApplicationCall): String {
         val raw = call.request.path() // e.g. "/", "/DCIM/", "/DCIM/Camera/IMG_001.jpg"
         val decoded = URLDecoder.decode(raw, "UTF-8")
@@ -119,7 +154,10 @@ class WebDavServer(private val context: Context) {
 
     private suspend fun handlePropfind(call: ApplicationCall) {
         val relativePath = resolveRequestPath(call)
-        val file = File(storageRoot, relativePath)
+        val file = resolveFile(relativePath) ?: run {
+            call.respond(HttpStatusCode.Forbidden)
+            return
+        }
 
         Log.d(TAG, "PROPFIND: raw=${call.request.path()} -> resolved=${file.absolutePath}")
 
@@ -204,7 +242,10 @@ class WebDavServer(private val context: Context) {
 
     private suspend fun handleGet(call: ApplicationCall) {
         val relativePath = resolveRequestPath(call)
-        val file = File(storageRoot, relativePath)
+        val file = resolveFile(relativePath) ?: run {
+            call.respond(HttpStatusCode.Forbidden)
+            return
+        }
 
         Log.d(TAG, "GET: raw=${call.request.path()} -> resolved=${file.absolutePath}")
 
@@ -223,7 +264,10 @@ class WebDavServer(private val context: Context) {
 
     private suspend fun handleHead(call: ApplicationCall) {
         val relativePath = resolveRequestPath(call)
-        val file = File(storageRoot, relativePath)
+        val file = resolveFile(relativePath) ?: run {
+            call.respond(HttpStatusCode.Forbidden)
+            return
+        }
 
         if (!file.exists()) {
             call.respond(HttpStatusCode.NotFound)

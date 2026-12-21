@@ -479,52 +479,72 @@ class BleGattServer(private val context: Context) {
         }
     }
 
-    private fun handleAuthRequest(device: BluetoothDevice, token: ByteArray) {
+    private val pendingChallenges =
+        java.util.concurrent.ConcurrentHashMap<String, Pair<ByteArray, ByteArray>>()
+
+    private fun rejectAuth(device: BluetoothDevice) {
+        pendingChallenges.remove(device.address)
+        sendNotification(BleConstants.CHAR_AUTH_RESULT, byteArrayOf(BleConstants.AUTH_FAILED))
+    }
+
+    private fun handleAuthRequest(device: BluetoothDevice, value: ByteArray) {
         scope.launch {
-            val deviceData = dataStoreManager.getLastConnectedDevice().first()
-            val storedKey = deviceData?.symmetricKey
-            Log.d(
-                TAG,
-                "Handling auth request from ${device.address}. Device in DB: ${deviceData?.name}, hasKey: ${storedKey != null}"
-            )
+            val storedKey = dataStoreManager.getLastConnectedDevice().first()?.symmetricKey
+            if (storedKey == null) {
+                Log.w(TAG, "BLE Auth Failed! No symmetric key found for last connected device.")
+                rejectAuth(device)
+                return@launch
+            }
+            val token = BleTransportBridge.deriveAuthToken(storedKey)
+            val nonceBytes = BleConstants.AUTH_NONCE_BYTES
+            val proofBytes = BleConstants.AUTH_PROOF_BYTES
 
-            if (storedKey != null) {
-                val expectedToken = BleTransportBridge.deriveAuthToken(storedKey)
-                val receivedTokenStr = String(token, Charsets.UTF_8)
-
-                Log.d(TAG, "Expected token: $expectedToken")
-                Log.d(TAG, "Received token: $receivedTokenStr")
-
-                if (token.contentEquals(expectedToken.toByteArray(Charsets.UTF_8))) {
-                    Log.i(TAG, "BLE Auth Success!")
-                    isAuthenticated = true
-                    authenticatedFlag.set(true)
-                    _connectionState.value = BleConnectionState.AUTHENTICATED
+            when {
+                value.size == 1 + nonceBytes && value[0] == BleConstants.AUTH_HELLO -> {
+                    val clientNonce = value.copyOfRange(1, value.size)
+                    val serverNonce = ByteArray(nonceBytes).also { java.security.SecureRandom().nextBytes(it) }
+                    pendingChallenges[device.address] = clientNonce to serverNonce
                     sendNotification(
                         BleConstants.CHAR_AUTH_RESULT,
-                        byteArrayOf(BleConstants.AUTH_SUCCESS)
-                    )
-                    BleTransportBridge.sendDeviceName()
-                    com.sameerasw.airsync.AirSyncApp.getContext()?.let {
-                        com.sameerasw.airsync.utils.LockStateMonitor.publish(it, force = true)
-                    }
-                    dataStoreManager.setUserManuallyDisconnected(false)
-                    startHeartbeat()
-                } else {
-                    Log.w(TAG, "BLE Auth Failed! Token mismatch.")
-                    sendNotification(
-                        BleConstants.CHAR_AUTH_RESULT,
-                        byteArrayOf(BleConstants.AUTH_FAILED)
+                        byteArrayOf(BleConstants.AUTH_HELLO) + serverNonce
                     )
                 }
-            } else {
-                Log.w(TAG, "BLE Auth Failed! No symmetric key found for last connected device.")
-                sendNotification(
-                    BleConstants.CHAR_AUTH_RESULT,
-                    byteArrayOf(BleConstants.AUTH_FAILED)
-                )
+
+                value.size == 1 + proofBytes && value[0] == BleConstants.AUTH_PROOF -> {
+                    val (clientNonce, serverNonce) = pendingChallenges.remove(device.address) ?: run {
+                        rejectAuth(device)
+                        return@launch
+                    }
+                    val expected = BleTransportBridge.authProof('C', token, clientNonce, serverNonce)
+                    if (java.security.MessageDigest.isEqual(expected, value.copyOfRange(1, value.size))) {
+                        val serverProof = BleTransportBridge.authProof('S', token, clientNonce, serverNonce)
+                        onAuthenticated(byteArrayOf(BleConstants.AUTH_SUCCESS) + serverProof)
+                    } else {
+                        Log.w(TAG, "BLE Auth Failed! Proof mismatch.")
+                        rejectAuth(device)
+                    }
+                }
+
+                else -> {
+                    Log.w(TAG, "BLE Auth Failed! Unrecognised or wrong credentials.")
+                    rejectAuth(device)
+                }
             }
         }
+    }
+
+    private suspend fun onAuthenticated(result: ByteArray) {
+        Log.i(TAG, "BLE Auth Success!")
+        isAuthenticated = true
+        authenticatedFlag.set(true)
+        _connectionState.value = BleConnectionState.AUTHENTICATED
+        sendNotification(BleConstants.CHAR_AUTH_RESULT, result)
+        BleTransportBridge.sendDeviceName()
+        com.sameerasw.airsync.AirSyncApp.getContext()?.let {
+            com.sameerasw.airsync.utils.LockStateMonitor.publish(it, force = true)
+        }
+        dataStoreManager.setUserManuallyDisconnected(false)
+        startHeartbeat()
     }
 
     private fun startHeartbeat() {
