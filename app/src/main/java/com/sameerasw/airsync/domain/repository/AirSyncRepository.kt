@@ -151,4 +151,6 @@ interface AirSyncRepository {
 
     suspend fun setNotifyOnCrashEnabled(enabled: Boolean)
     fun getNotifyOnCrashEnabled(): Flow<Boolean>
+    suspend fun setLiveUpdatesEnabled(enabled: Boolean)
+    fun getLiveUpdatesEnabled(): Flow<Boolean>
 }

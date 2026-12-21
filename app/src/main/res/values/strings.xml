@@ -118,6 +118,8 @@
     <!-- Crash Reporting Strings -->
     <string name="label_notify_on_crash">Notify on crash</string>
     <string name="subtitle_notify_on_crash">Send a notification if something goes wrong</string>
+    <string name="label_live_updates">Live updates</string>
+    <string name="subtitle_live_updates">AirSync status at a glance</string>
     <string name="crash_notification_title">AirSync did an oopsie!</string>
     <string name="crash_notification_body">Share with the developer to help improve AirSync</string>
     <string name="crash_action_dismiss">Dismiss</string>

@@ -283,6 +283,12 @@ class AirSyncViewModel(
             }
         }
 
+        viewModelScope.launch {
+            repository.getLiveUpdatesEnabled().collect { enabled ->
+                _uiState.value = _uiState.value.copy(isLiveUpdatesEnabled = enabled)
+            }
+        }
+
         // Observe BLE connection status
         viewModelScope.launch {
             com.sameerasw.airsync.AirSyncApp.getBleConnectionManager()?.connectionState?.collect { state ->
@@ -804,6 +810,13 @@ class AirSyncViewModel(
         _uiState.value = _uiState.value.copy(isNotifyOnCrashEnabled = enabled)
         viewModelScope.launch {
             repository.setNotifyOnCrashEnabled(enabled)
+        }
+    }
+
+    fun setLiveUpdatesEnabled(enabled: Boolean) {
+        _uiState.value = _uiState.value.copy(isLiveUpdatesEnabled = enabled)
+        viewModelScope.launch {
+            repository.setLiveUpdatesEnabled(enabled)
         }
     }
 

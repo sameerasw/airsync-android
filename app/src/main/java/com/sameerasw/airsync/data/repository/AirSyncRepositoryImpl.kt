@@ -337,4 +337,12 @@ class AirSyncRepositoryImpl(
     override fun getNotifyOnCrashEnabled(): Flow<Boolean> {
         return dataStoreManager.getNotifyOnCrashEnabled()
     }
+
+    override suspend fun setLiveUpdatesEnabled(enabled: Boolean) {
+        dataStoreManager.setLiveUpdatesEnabled(enabled)
+    }
+
+    override fun getLiveUpdatesEnabled(): Flow<Boolean> {
+        return dataStoreManager.getLiveUpdatesEnabled()
+    }
 }

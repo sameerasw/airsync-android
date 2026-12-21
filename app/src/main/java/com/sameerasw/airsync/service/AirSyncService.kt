@@ -13,6 +13,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
+import android.os.Bundle
 import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -60,6 +61,7 @@ class AirSyncService : Service() {
 
     private var cachedLastDevice: com.sameerasw.airsync.domain.model.ConnectedDevice? = null
     private var lastNotificationKey: String? = null
+    private var liveUpdatesEnabled = false
 
     override fun onCreate() {
         super.onCreate()
@@ -75,6 +77,13 @@ class AirSyncService : Service() {
         scope.launch {
             dataStoreManager.getLastConnectedDevice().collect { device ->
                 cachedLastDevice = device
+                updateNotification()
+            }
+        }
+
+        scope.launch {
+            dataStoreManager.getLiveUpdatesEnabled().collect { enabled ->
+                liveUpdatesEnabled = enabled
                 updateNotification()
             }
         }
@@ -301,6 +310,16 @@ class AirSyncService : Service() {
             }
             val notificationManager = getSystemService(NotificationManager::class.java)
             notificationManager?.createNotificationChannel(channel)
+
+            val liveChannel = NotificationChannel(
+                LIVE_CHANNEL_ID,
+                "AirSync Live Updates",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Shows AirSync status as a live update while connected"
+                setShowBadge(false)
+            }
+            notificationManager?.createNotificationChannel(liveChannel)
         }
     }
 
@@ -314,9 +333,14 @@ class AirSyncService : Service() {
             BleGattServer.isAnyAuthenticated(),
             cachedLastDevice?.name,
             battery?.level,
-            battery?.isCharging
+            battery?.isCharging,
+            isLiveUpdateActive()
         ).joinToString("|")
     }
+
+    private fun isLiveUpdateActive(): Boolean =
+        liveUpdatesEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA &&
+            WebSocketUtil.isConnected() && cachedLastDevice != null
 
     private fun updateNotification() {
         if (notificationKey() == lastNotificationKey) return
@@ -339,7 +363,8 @@ class AirSyncService : Service() {
         val disconnectPendingIntent =
             PendingIntent.getBroadcast(this, 1, disconnectIntent, PendingIntent.FLAG_IMMUTABLE)
 
-        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+        val liveUpdate = isLiveUpdateActive()
+        val builder = NotificationCompat.Builder(this, if (liveUpdate) LIVE_CHANNEL_ID else CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_laptop_24)
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setOngoing(true)
@@ -367,6 +392,19 @@ class AirSyncService : Service() {
             } ?: ""
 
             builder.setContentText(getString(R.string.connected_to_device, name) + batteryText)
+
+            if (liveUpdate) {
+                val level = macStatus?.battery?.level ?: -1
+                builder.setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                builder.setWhen(System.currentTimeMillis())
+                builder.setShowWhen(false)
+                builder.addExtras(Bundle().apply {
+                    putBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING, true)
+                    if (level >= 0) {
+                        putString(EXTRA_SHORT_CRITICAL_TEXT, "${level.coerceIn(0, 100)}%")
+                    }
+                })
+            }
             builder.addAction(
                 R.drawable.rounded_link_off_24,
                 getString(R.string.disconnect),
@@ -421,6 +459,8 @@ class AirSyncService : Service() {
     companion object {
         private const val TAG = "AirSyncService"
         private const val CHANNEL_ID = "airsync_connection_channel"
+        private const val LIVE_CHANNEL_ID = "airsync_live_update_channel"
+        private const val EXTRA_SHORT_CRITICAL_TEXT = "android.shortCriticalText"
         private const val NOTIFICATION_ID = 4001
 
         const val ACTION_START_SCANNING = "com.sameerasw.airsync.START_SCANNING"

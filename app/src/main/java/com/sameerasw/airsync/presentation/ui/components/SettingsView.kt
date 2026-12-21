@@ -540,6 +540,16 @@ fun SettingsView(
                                     viewModel.setNotifyOnCrashEnabled(enabled)
                                 }
                             )
+
+                            IconToggleItem(
+                                title = stringResource(R.string.label_live_updates),
+                                description = stringResource(R.string.subtitle_live_updates),
+                                iconRes = R.drawable.rounded_notifications_active_24,
+                                isChecked = uiState.isLiveUpdatesEnabled,
+                                onCheckedChange = { enabled: Boolean ->
+                                    viewModel.setLiveUpdatesEnabled(enabled)
+                                }
+                            )
                         }
                         "Notifications" -> {
                             NotificationSyncCard(

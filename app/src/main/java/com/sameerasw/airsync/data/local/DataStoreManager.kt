@@ -122,6 +122,7 @@ class DataStoreManager(private val context: Context) {
         private val BLE_SYNC_ENABLED = booleanPreferencesKey("ble_sync_enabled")
         private val BLE_AUTO_CONNECT_ENABLED = booleanPreferencesKey("ble_auto_connect_enabled")
         private val NOTIFY_ON_CRASH = booleanPreferencesKey("notify_on_crash")
+        private val LIVE_UPDATES_ENABLED = booleanPreferencesKey("live_updates_enabled")
 
         private const val NETWORK_DEVICES_PREFIX = "network_device_"
         private const val NETWORK_CONNECTIONS_PREFIX = "network_connections_"
@@ -728,6 +729,18 @@ class DataStoreManager(private val context: Context) {
     fun getNotifyOnCrashEnabled(): Flow<Boolean> {
         return context.dataStore.data.map { preferences ->
             preferences[NOTIFY_ON_CRASH] != false
+        }
+    }
+
+    suspend fun setLiveUpdatesEnabled(enabled: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[LIVE_UPDATES_ENABLED] = enabled
+        }
+    }
+
+    fun getLiveUpdatesEnabled(): Flow<Boolean> {
+        return context.dataStore.data.map { preferences ->
+            preferences[LIVE_UPDATES_ENABLED] ?: false
         }
     }
 
