@@ -7,6 +7,8 @@ data class UiState(
     val isLoading: Boolean = false,
     val response: String = "",
     val isDialogVisible: Boolean = false,
+    /** The Mac the connection dialog offers: fixed when the dialog opens, not changed by reconnects. */
+    val pairingTarget: ConnectedDevice? = null,
     val showPermissionDialog: Boolean = false,
     val missingPermissions: List<String> = emptyList(),
     val isNotificationEnabled: Boolean = false,
