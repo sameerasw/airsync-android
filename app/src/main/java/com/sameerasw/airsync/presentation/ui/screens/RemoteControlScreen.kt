@@ -69,6 +69,7 @@ import com.sameerasw.airsync.utils.WebSocketUtil
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -131,7 +132,10 @@ fun RemoteControlScreen(
     val moveChannel = remember { Channel<Offset>(Channel.UNLIMITED) }
     val scrollChannel = remember { Channel<Offset>(Channel.UNLIMITED) }
 
-    // movement batching at 100Hz with smoothing
+    // Movement batching at 100 Hz with smoothing, only while the pad is in use. A 10 ms timer on
+    // the UI dispatcher wakes the timer thread and the main thread and requests a frame each time,
+    // also with the screen off, for as long as this page stays composed (it is composed whenever
+    // the phone is connected). So when nothing is queued the loop waits for the next event.
     LaunchedEffect(Unit) {
 
         var pendingMove = Offset.Zero
@@ -139,15 +143,15 @@ fun RemoteControlScreen(
         var lastSentMove = Offset.Zero
         val smoothing = 0.7f // 0-1, higher = smoother but more lag
 
-        while (true) {
-            delay(10)
-
+        // Sends what is queued; false when nothing was
+        fun sendPending(): Boolean {
             // Conserving moves
             while (true) {
                 val poll = moveChannel.tryReceive().getOrNull() ?: break
                 pendingMove += poll
             }
-            if (pendingMove != Offset.Zero) {
+            val moved = pendingMove != Offset.Zero
+            if (moved) {
                 // Apply subtle smoothing (Low-pass filter)
                 val smoothedX = pendingMove.x * (1f - smoothing) + lastSentMove.x * smoothing
                 val smoothedY = pendingMove.y * (1f - smoothing) + lastSentMove.y * smoothing
@@ -169,7 +173,8 @@ fun RemoteControlScreen(
                 val poll = scrollChannel.tryReceive().getOrNull() ?: break
                 pendingScroll += poll
             }
-            if (pendingScroll != Offset.Zero) {
+            val scrolled = pendingScroll != Offset.Zero
+            if (scrolled) {
                 sendRemoteAction(
                     "mouse_scroll",
                     extras = mapOf(
@@ -180,6 +185,19 @@ fun RemoteControlScreen(
                 )
                 pendingScroll = Offset.Zero
             }
+            return moved || scrolled
+        }
+
+        while (true) {
+            // Idle: wait for the first move or scroll
+            select<Unit> {
+                moveChannel.onReceive { pendingMove += it }
+                scrollChannel.onReceive { pendingScroll += it }
+            }
+            // In use: send a batch every 10 ms until a tick finds nothing new
+            do {
+                delay(10)
+            } while (sendPending())
         }
     }
 
