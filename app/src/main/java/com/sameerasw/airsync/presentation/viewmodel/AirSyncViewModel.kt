@@ -504,6 +504,21 @@ class AirSyncViewModel(
 
             updateRatingPromptDisplay()
 
+            // The Mac a pairing link names. The dialog shows and connects to exactly this; the
+            // address field in the UI state is also changed by reconnects and network changes.
+            if (showConnectionDialog && !currentlyConnected && !initialIp.isNullOrBlank()) {
+                _uiState.value = _uiState.value.copy(
+                    pairingTarget = ConnectedDevice(
+                        name = pcName ?: "My Mac",
+                        ipAddress = initialIp,
+                        port = savedPort,
+                        lastConnected = System.currentTimeMillis(),
+                        isPlus = isPlus,
+                        symmetricKey = symmetricKey
+                    )
+                )
+            }
+
             // If we have PC name from QR code and not already connected, store it temporarily for the dialog
             if (pcName != null && showConnectionDialog && !currentlyConnected) {
                 _uiState.value = _uiState.value.copy(
@@ -574,6 +589,7 @@ class AirSyncViewModel(
         )
         _uiState.value = _uiState.value.copy(
             lastConnectedDevice = manualDevice,
+            pairingTarget = manualDevice,
             isDialogVisible = true
         )
     }
@@ -605,7 +621,10 @@ class AirSyncViewModel(
     }
 
     fun setDialogVisible(visible: Boolean) {
-        _uiState.value = _uiState.value.copy(isDialogVisible = visible)
+        _uiState.value = _uiState.value.copy(
+            isDialogVisible = visible,
+            pairingTarget = if (visible) _uiState.value.pairingTarget else null
+        )
     }
 
     fun setPermissionDialogVisible(visible: Boolean) {
@@ -636,13 +655,15 @@ class AirSyncViewModel(
     fun saveLastConnectedDevice(
         pcName: String? = null,
         isPlus: Boolean = false,
-        symmetricKey: String? = null
+        symmetricKey: String? = null,
+        connectedIp: String? = null,
+        connectedPort: String? = null
     ) {
         viewModelScope.launch {
             val deviceName = pcName ?: "My Mac"
             val ourIp = _deviceInfo.value.localIp
-            val clientIp = _uiState.value.ipAddress
-            val port = _uiState.value.port
+            val clientIp = connectedIp ?: _uiState.value.ipAddress
+            val port = connectedPort ?: _uiState.value.port
 
             // Save using network-aware storage
             repository.saveNetworkDeviceConnection(
