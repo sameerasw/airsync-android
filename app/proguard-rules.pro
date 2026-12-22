@@ -31,10 +31,6 @@
 # Data Layer
 -keep class com.sameerasw.airsync.data.** { *; }
 
-# Ktor & SLF4J missing classes on Android
--dontwarn java.lang.management.ManagementFactory
--dontwarn java.lang.management.RuntimeMXBean
--dontwarn org.slf4j.impl.StaticLoggerBinder
 # Shizuku clipboard user service (instantiated by name in a shell-uid process)
 -keep class com.sameerasw.airsync.shizuku.** { *; }
 -keep class android.content.IOnPrimaryClipChangedListener** { *; }
