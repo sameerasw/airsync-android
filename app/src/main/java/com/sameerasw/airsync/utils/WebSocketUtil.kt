@@ -43,13 +43,7 @@ object WebSocketUtil {
         isConnected.set(status)
         _connectionStateFlow.value = status
         notifyConnectionStatusListeners(status)
-        if (status) {
-            appContext?.let { acquireWifiLock(it) }
-        } else {
-            if (!autoReconnectActive.get()) {
-                releaseWifiLock()
-            }
-        }
+        syncWifiLock()
     }
 
     // Transport state: true after OkHttp onOpen, false after closing/failure/disconnect
@@ -829,6 +823,7 @@ object WebSocketUtil {
         onMessageReceived = null
         handshakeCompleted.set(false)
         handshakeTimeoutJob?.cancel()
+        releaseWifiLock()
         appContext = null
     }
 
@@ -888,9 +883,7 @@ object WebSocketUtil {
         autoReconnectJob = null
         autoReconnectAttempts = 0
         autoReconnectStartTime = 0L
-        if (!isConnected.get()) {
-            releaseWifiLock()
-        }
+        syncWifiLock()
         notifyConnectionStatusListeners(false)
     }
 
@@ -902,6 +895,24 @@ object WebSocketUtil {
 
     private var wifiLock: android.net.wifi.WifiManager.WifiLock? = null
 
+    /**
+     * Keep WIFI_MODE_FULL_LOW_LATENCY only while the Wi-Fi WebSocket is connected
+     * and the app is in the foreground; release it in background/screen-off so the
+     * Wi-Fi radio can use power-save states during idle sync.
+     */
+    fun syncWifiLock(context: Context? = null) {
+        if (context != null) {
+            appContext = context.applicationContext
+        }
+        val shouldHold = isConnected.get() && com.sameerasw.airsync.AirSyncApp.isAppForeground()
+        if (shouldHold) {
+            appContext?.let { acquireWifiLock(it) }
+        } else {
+            releaseWifiLock()
+        }
+    }
+
+    @Synchronized
     private fun acquireWifiLock(context: Context) {
         try {
             if (wifiLock == null) {
@@ -910,7 +921,9 @@ object WebSocketUtil {
                 wifiLock = wm.createWifiLock(
                     android.net.wifi.WifiManager.WIFI_MODE_FULL_LOW_LATENCY,
                     "AirSync:WifiLock"
-                )
+                ).apply {
+                    setReferenceCounted(false)
+                }
             }
             if (wifiLock?.isHeld == false) {
                 wifiLock?.acquire()
@@ -921,6 +934,7 @@ object WebSocketUtil {
         }
     }
 
+    @Synchronized
     private fun releaseWifiLock() {
         try {
             if (wifiLock?.isHeld == true) {
@@ -999,7 +1013,6 @@ object WebSocketUtil {
                                         targetConnection.networkConnections.values.joinToString(",")
                                     val port = targetConnection.port.toIntOrNull() ?: 6996
 
-                                    acquireWifiLock(context)
                                     Log.d(
                                         TAG,
                                         "Proactive retry to $ips:$port (backoff: ${backoffMs}ms)"
@@ -1013,15 +1026,11 @@ object WebSocketUtil {
                                         onConnectionStatus = { connected ->
                                             if (connected) {
                                                 cancelAutoReconnect()
-                                            } else {
-                                                releaseWifiLock()
                                             }
                                         }
                                     )
                                 }
                             }
-                        } else {
-                            releaseWifiLock()
                         }
 
                         delay(backoffMs)

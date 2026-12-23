@@ -245,6 +245,7 @@ class AirSyncService : Service() {
 
     private fun handleAppForeground() {
         promoteToForeground()
+        WebSocketUtil.syncWifiLock(this)
         if (isScanning) {
             Log.d(TAG, "App in foreground, switching to ACTIVE discovery")
             DiscoveryOrchestrator.setDiscoveryMode(this, DiscoveryMode.ACTIVE)
@@ -253,6 +254,7 @@ class AirSyncService : Service() {
 
     private fun handleAppBackground() {
         promoteToForeground()
+        WebSocketUtil.syncWifiLock(this)
         if (isScanning) {
             Log.d(TAG, "App in background, switching to PASSIVE discovery")
             DiscoveryOrchestrator.setDiscoveryMode(this, DiscoveryMode.PASSIVE)
