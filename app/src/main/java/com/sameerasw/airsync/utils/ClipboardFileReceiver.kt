@@ -37,6 +37,7 @@ class ClipboardFileReceiver : BroadcastReceiver() {
             val uri = FileProvider.getUriForFile(context, context.packageName + AUTHORITY_SUFFIX, file)
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             clipboard.setPrimaryClip(ClipData.newUri(context.contentResolver, file.name, uri))
+            ClipboardSyncManager.markIncomingFile()
         }.onFailure { Log.e(TAG, "Failed to set clipboard file", it) }
     }
 }
