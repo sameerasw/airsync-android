@@ -38,6 +38,7 @@ class OutboundQuickShareConnection(
     )
 
     var onConnectionReady: ((pin: String) -> Unit)? = null
+    var onAwaitingAccept: (() -> Unit)? = null
     var onRejected: (() -> Unit)? = null
     var onFileProgress: ((fileName: String, percent: Int, bytesTransferred: Long, totalSize: Long, transferId: String) -> Unit)? =
         null
@@ -48,6 +49,13 @@ class OutboundQuickShareConnection(
     companion object {
         private const val TAG = "OutboundQSConnection"
         private const val CHUNK_SIZE = 512 * 1024
+
+        // Every read had no time limit, so a receiver that stopped answering (2026-12-23 13:09:
+        // the phone waited on the Mac, the Mac on the phone, both sockets open and idle) hung the transfer for
+        // good. A handshake step gets [STEP_TIMEOUT_MS]; the answer to the introduction can need a person to
+        // click Accept on the Mac, so it gets [ACCEPT_TIMEOUT_MS]. A timeout fails the transfer like any error.
+        private const val STEP_TIMEOUT_MS = 30_000
+        private const val ACCEPT_TIMEOUT_MS = 120_000
     }
 
     private val executor = Executors.newSingleThreadExecutor()
@@ -66,6 +74,7 @@ class OutboundQuickShareConnection(
     }
 
     private fun runHandshake() {
+        socket.soTimeout = STEP_TIMEOUT_MS
         val request = OfflineFrame(
             version = OfflineFrame.Version.V1,
             v1 = V1Frame(
@@ -174,16 +183,19 @@ class OutboundQuickShareConnection(
                 v1 = SharingV1(type = SharingV1.FrameType.INTRODUCTION, introduction = introduction)
             )
         )
-        Log.d(TAG, "Sent Introduction (${files.size} file(s))")
+        Log.i(TAG, "Handshake done, introduction sent (${files.size} file(s)); waiting for the receiver to accept")
+        onAwaitingAccept?.invoke()
 
+        socket.soTimeout = ACCEPT_TIMEOUT_MS
         val response = waitForResponse()
+        socket.soTimeout = STEP_TIMEOUT_MS
         if (response != SharingResponse.Status.ACCEPT) {
-            Log.d(TAG, "Receiver declined the transfer")
+            Log.i(TAG, "Receiver declined the transfer: $response")
             onRejected?.invoke()
             closeConnection()
             return
         }
-        Log.d(TAG, "Receiver accepted the transfer, sending files")
+        Log.i(TAG, "Receiver accepted the transfer, sending files")
 
         for (file in files) {
             sendFile(file)
