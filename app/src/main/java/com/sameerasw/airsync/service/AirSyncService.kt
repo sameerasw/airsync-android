@@ -264,6 +264,9 @@ class AirSyncService : Service() {
         if (isScanning) {
             Log.d(TAG, "App in background, switching to PASSIVE discovery")
             DiscoveryOrchestrator.setDiscoveryMode(this, DiscoveryMode.PASSIVE)
+        } else {
+            Log.d(TAG, "App in background while connected, stopping discovery")
+            DiscoveryOrchestrator.stop(this)
         }
     }
 
@@ -277,13 +280,9 @@ class AirSyncService : Service() {
         promoteToForeground()
 
         scope.launch {
-            val dataStoreManager = DataStoreManager.getInstance(applicationContext)
-            val isDiscoveryEnabled = dataStoreManager.getDeviceDiscoveryEnabled().first()
-
-            // Keep discovery manager running for wake-ups even when connected
-            // But stay in Passive mode mostly
-            DiscoveryOrchestrator.start(this@AirSyncService, isDiscoveryEnabled)
-            DiscoveryOrchestrator.setDiscoveryMode(this@AirSyncService, DiscoveryMode.PASSIVE)
+            // Stop discovery while connected over WebSocket; ServiceManager.updateServiceState
+            // restarts scanning automatically on disconnect.
+            DiscoveryOrchestrator.stop(this@AirSyncService)
 
             WakeupService.startService(this@AirSyncService)
             monitorWebDavRequirements()
