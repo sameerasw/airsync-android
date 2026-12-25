@@ -1,0 +1,223 @@
+<resources>
+    <string name="app_name">AirSync</string>
+    <string name="qs_tile_label">AirSync</string>
+    <string name="widget_description">显示 AirSync 连接状态并提供快捷操作</string>
+    <string name="airsync">AirSync</string>
+    <string name="work_in_progress">⚠️ 开发中</string>
+    <string name="widget_under_development">小组件开发中</string>
+    <string name="connect_to_essentials">连接到 Essentials</string>
+    <string name="connect_to_essentials_summary">与 Essentials 应用共享电量和状态</string>
+    <string name="download_essentials">下载 Essentials 应用</string>
+    <string name="download_essentials_summary">电量小组件集成需要此应用</string>
+    <string name="searching_for_devices">正在搜索设备…</string>
+    <string name="connected_to_device">已连接到 %1$s</string>
+    <string name="disconnect">断开连接</string>
+    <string name="device_discovery">设备发现</string>
+    <string name="device_discovery_description">允许其他设备在后台找到这部手机</string>
+    <string name="rating_prompt">嘘……你和 Mac 同步已经有一阵子了，喜欢这个应用吗？来评分并留下你的反馈吧。♥</string>
+    <string name="rate_now">立即评分</string>
+    <string name="maybe_later">以后再说</string>
+    <string name="no_device_connected">未连接任何设备</string>
+    <string name="sync_clipboard">同步剪贴板</string>
+    <string name="image_copied_to_clipboard">图片已复制到剪贴板</string>
+    <string name="file_received_from_clipboard">已从剪贴板接收文件</string>
+    <string name="sending">正在发送剪贴板…</string>
+    <string name="clipboard_sent">剪贴板已发送</string>
+    <string name="failed_to_send_clipboard">发送剪贴板失败</string>
+    <string name="your_mac">你的 Mac</string>
+    <string name="quick_share_send_label">发送</string>
+    <string name="disconnected">已断开</string>
+    <string name="paused">已暂停</string>
+    <string name="pause">暂停</string>
+    <string name="resume">继续</string>
+
+    <!-- Tab Titles -->
+    <string name="tab_connect">AirSync</string>
+    <string name="tab_remote">遥控</string>
+    <string name="tab_clipboard">剪贴板</string>
+    <string name="tab_settings">设置</string>
+
+    <string name="label_help_guides">帮助与指南</string>
+    <string name="subtitle_help_guides">了解如何使用 AirSync</string>
+    <string name="action_lock_screen">锁定</string>
+    <string name="action_locked">已锁定</string>
+    <string name="action_screensaver">屏幕保护</string>
+    <string name="content_description_brightness_up">调高亮度</string>
+    <string name="content_description_brightness_down">调低亮度</string>
+
+    <string name="cat_app">应用</string>
+    <string name="cat_notifications">通知</string>
+    <string name="cat_clipboard">剪贴板</string>
+    <string name="cat_media">媒体</string>
+    <string name="cat_files">文件</string>
+    <string name="label_connection_tile">连接磁贴</string>
+    <string name="label_clipboard_tile">剪贴板磁贴</string>
+    <string name="status_added">已添加</string>
+    <string name="status_add">添加</string>
+    <string name="label_use_blur">使用模糊效果</string>
+    <string name="subtitle_use_blur">界面的渐进式模糊</string>
+    <string name="subtitle_blur_disabled_power_save">已禁用以省电</string>
+    <string name="subtitle_blur_disabled_samsung">因与这台三星设备的兼容性问题已禁用</string>
+    <string name="label_pitch_black_theme">纯黑主题</string>
+    <string name="subtitle_pitch_black_theme">深色模式下使用纯黑背景</string>
+
+    <!-- Onboarding / Welcome Screen -->
+    <string name="welcome_title">欢迎使用 AirSync</string>
+    <string name="welcome_subtitle">与你的 Mac 无缝接力</string>
+    <string name="welcome_developer_attribution">by sameerasw.com</string>
+    <string name="action_lets_begin">开始吧</string>
+    <string name="acknowledgement_title">权限</string>
+    <string name="acknowledgement_desc">此应用可将通知、剪贴板和媒体控制与你的 Mac 同步。为提供这些功能，AirSync 需要某些权限。\n\n启用哪些功能、授予哪些权限，完全由你掌控。我们不会收集或存储你的任何个人数据。\n\nAirSync 是开源的，本应用完全免费使用。请务必从 Play 商店或 GitHub 下载。</string>
+    <string name="acknowledgement_footer">如需任何帮助，欢迎查看指南或联系开发者。</string>
+    <string name="action_i_understand">我明白了</string>
+    <string name="feature_intro_desc">通过应用内的扫描按钮，或长按连接快捷设置磁贴，扫描 macOS 版应用上显示的二维码。</string>
+    <string name="feature_intro_footer">你随时可以在应用设置中找到帮助与指南。</string>
+    <string name="action_let_me_in">快让我进去吧</string>
+    <string name="preferences_title">偏好设置</string>
+    <string name="preferences_desc">配置一些基本设置即可开始。</string>
+    <string name="label_app_settings">应用设置</string>
+    <string name="label_haptic_feedback">触感反馈</string>
+    <string name="label_updates">更新</string>
+    <string name="help_guides_title">帮助与指南</string>
+    <string name="action_how_to_connect">如何连接？</string>
+    <string name="action_back">返回</string>
+
+    <string name="label_app_icon_credits">应用图标致谢：Telegram 上的 @Syntrop2k2</string>
+    <string name="url_syntrop_telegram">https://t.me/Syntrop2k2</string>
+    <string name="label_clipsync_credits">后台剪贴板同步改编自 Bhanu 的 ClipSync（MIT）</string>
+    <string name="url_clipsync_repo" translatable="false">https://github.com/WinShell-Bhanu/Clipsync</string>
+
+    <!-- Bluetooth & Reconnection Settings -->
+    <string name="bluetooth_settings_card_title">重新连接</string>
+    <string name="bluetooth_settings_card_desc">配置自动重连</string>
+    <string name="setting_auto_reconnect_title">自动重连</string>
+    <string name="setting_auto_reconnect_desc">意外断开时尝试重连</string>
+    <string name="setting_nearby_connection_title">切换到附近连接</string>
+    <string name="setting_nearby_connection_desc">连接丢失时使用蓝牙 LE</string>
+    <string name="label_file_access">文件访问</string>
+    <string name="subtitle_file_access">在 macOS 访达中挂载存储</string>
+
+    <!-- Local Network Permission strings -->
+    <string name="permission_local_network_title">本地网络访问</string>
+    <string name="permission_local_network_desc">发现 Wi-Fi 上的附近 Mac 设备</string>
+    <string name="permission_local_network_explain">AirSync 需要访问你的本地网络，以便通过 Wi-Fi 发现并连接你的 Mac。</string>
+    <string name="permission_local_network_why">本地网络发现让应用能找到同一 Wi-Fi 网络中的 Mac 并建立安全、快速的连接，用于同步通知、剪贴板和控制媒体播放。没有它，Android 17 及更高版本上的 Wi-Fi 同步将无法工作。</string>
+    <string name="permission_local_network_button">授予本地网络访问权限</string>
+
+    <!-- Call Control Permission strings -->
+    <string name="permission_answer_calls_title">接听电话</string>
+    <string name="permission_answer_calls_desc">允许从 Mac 接听和挂断电话</string>
+    <string name="permission_answer_calls_explain">AirSync 需要管理电话通话的权限，这样你就能直接从 Mac 伴侣窗口接听或拒接电话。</string>
+    <string name="permission_answer_calls_why">当有来电时，此权限使伴侣应用能根据你在 Mac 上的操作，以编程方式接听或拒接/挂断电话。没有此权限，应用将退而模拟耳机媒体按键信号，这可能只能切换通话状态，而无法执行明确的拒接操作。</string>
+    <string name="permission_answer_calls_button">授予接听电话权限</string>
+    <string name="action_select_apps">选择应用</string>
+    <string name="subtitle_to_be_notified">接收通知</string>
+    <string name="action_exclude_media_apps">排除媒体应用</string>
+    <string name="subtitle_exclude_media_apps">从正在播放同步中排除的应用</string>
+
+    <!-- Crash Reporting Strings -->
+    <string name="label_notify_on_crash">崩溃时通知</string>
+    <string name="subtitle_notify_on_crash">出问题时发送一条通知</string>
+    <string name="label_sync_existing_notifications">同步已有通知</string>
+    <string name="label_live_updates">实时动态</string>
+    <string name="subtitle_live_updates">一眼看清 AirSync 状态</string>
+    <string name="label_live_updates_show_text">显示文本</string>
+    <string name="label_hide_notification_when_disconnected">未连接时隐藏通知</string>
+    <string name="subtitle_hide_notification_when_disconnected">开启后可能会降低后台服务的稳定性</string>
+    <string name="crash_notification_title">AirSync 出了点小状况！</string>
+    <string name="crash_notification_body">分享给开发者，帮助改进 AirSync</string>
+    <string name="crash_action_dismiss">忽略</string>
+    <string name="crash_action_report">报告</string>
+    <string name="crash_report_title">发送崩溃报告</string>
+    <string name="crash_copy">复制报告</string>
+    <string name="crash_copy_desc">将崩溃堆栈复制到剪贴板</string>
+    <string name="crash_save_file">保存到文件</string>
+    <string name="crash_save_file_desc">将日志保存到下载文件夹</string>
+    <string name="crash_email">通过邮件发送报告</string>
+    <string name="crash_email_desc">将日志发送到 mail@sameerasw.com</string>
+    <string name="crash_github">打开 GitHub 议题</string>
+    <string name="crash_github_desc">在我们的 GitHub 仓库提交议题</string>
+    <string name="crash_file_saved">日志已保存到下载文件夹</string>
+    <string name="crash_github_hint">请将下载文件夹中的日志附加到议题</string>
+    <string name="crash_file_save_failed">保存日志文件失败</string>
+
+    <string name="action_manual_connection">手动连接</string>
+    <string name="scan_qr_code">扫描二维码</string>
+    <string name="connect">连接</string>
+    <string name="label_ip_address">IP 地址</string>
+    <string name="label_port">端口</string>
+    <string name="label_pc_name_optional">电脑名称（可选）</string>
+    <string name="label_encryption_key">加密密钥</string>
+    <string name="label_airsync_plus">AirSync+</string>
+    <string name="action_configure">配置</string>
+    <string name="label_device_discovery">设备发现</string>
+    <string name="label_ripple_animation">波纹动画</string>
+    <string name="accessibility_clipboard_label">AirSync 剪贴板同步</string>
+    <string name="accessibility_clipboard_description">让 AirSync 能注意到你在其他应用中复制文本的操作，从而即使 AirSync 在后台也能将其发送到你配对的 Mac。AirSync 只对复制操作做出反应，并在那一刻读取剪贴板。它不会读取屏幕内容、记录你的输入，也不会收集任何其他数据。剪贴板文本仅通过加密的本地连接发送到你自己配对的 Mac，绝不会上传到任何服务器。</string>
+    <string name="permission_clipboard_a11y_title">后台剪贴板同步</string>
+    <string name="permission_clipboard_a11y_desc">推荐：自动将复制的文本同步到 Mac</string>
+    <string name="permission_clipboard_a11y_explain">Android 不允许应用在后台读取剪贴板。启用这个可选的无障碍服务后，AirSync 就能检测到你在任何应用中复制文本，并自动发送到你的 Mac。没有它，你仍可通过分享面板、快捷设置磁贴或快捷方式发送剪贴板内容。</string>
+    <string name="permission_clipboard_a11y_why">AirSync 仅使用无障碍 API 来检测复制操作（例如点按「复制」或出现「已复制到剪贴板」提示）。检测到复制后，AirSync 会短暂打开一个不可见的窗口来读取剪贴板，并将文本发送到你配对的 Mac。
+
+AirSync 不会用此权限做以下事情：
+• 不读取或存储屏幕内容、消息或密码
+• 不记录按键，也不代替你执行任何操作
+• 不与第三方共享任何数据，也不上传到任何服务器
+
+剪贴板文本仅通过加密的本地连接发送到你自己配对的 Mac，且仅在连接期间发送。你随时可以在 Android 无障碍设置中关闭它。
+
+点按「同意并打开设置」即表示你同意此用途。</string>
+    <string name="permission_clipboard_a11y_button">同意并打开设置</string>
+    <string name="permission_clipboard_shizuku_title">后台剪贴板（Shizuku）</string>
+    <string name="permission_clipboard_shizuku_desc">可选：使用 Shizuku 更可靠地检测复制的文本</string>
+    <string name="permission_clipboard_shizuku_explain">Android 不允许应用在后台读取剪贴板。如果你使用 Shizuku，AirSync 可以直接监听剪贴板并立即将复制的文本发送到你的 Mac，无需无障碍服务。没有它，你仍可通过分享面板、快捷设置磁贴或快捷方式发送剪贴板内容。</string>
+    <string name="permission_clipboard_shizuku_why">Shizuku 是另一个应用，可让你授予受信任的应用对手机的提升访问权限。此功能为可选，需要安装并运行 Shizuku。
+
+如果你同意，AirSync 会通过 Shizuku 启动一个小型辅助进程（以 shell 权限运行），当你在任何应用中复制内容时它会收到通知，并读取复制的文本。Android 通常会阻止后台应用这样做，因此这是在你许可下绕过该限制。
+
+AirSync 用此访问权限做的事情：
+• 仅读取复制的文本，且仅用于发送到你配对的 Mac
+• 文本通过加密的本地连接发送，且仅在连接期间发送
+• 标记为敏感的文本（例如由密码管理器标记）绝不会存入历史记录或日志，也不会被扣留以备后用
+• 不收集、存储或上传你的数据，也不与第三方共享任何内容
+• 关闭剪贴板同步时辅助进程即停止
+
+你随时可以在 Shizuku 应用中移除 AirSync 的访问权限来关闭它。
+
+点按「同意并继续」即表示你同意此用途。</string>
+    <string name="permission_clipboard_shizuku_button">同意并继续</string>
+    <string name="external_control_title">外部控制</string>
+    <string name="external_control_summary">让 Tasker 等自动化应用通过携带下方令牌的广播来暂停和恢复 AirSync。</string>
+    <string name="external_control_refresh">生成新令牌</string>
+    <string name="external_control_copy_token">复制令牌</string>
+    <string name="external_control_copy_command">复制 Shell 命令</string>
+    <string name="external_control_copied">已复制</string>
+    <string name="permission_clipboard_shizuku_start_hint">启动 Shizuku，然后返回 AirSync 完成设置</string>
+    <string name="permission_clipboard_shizuku_manage_hint">在 Shizuku 应用中允许 AirSync</string>
+    <string-array name="clipboard_copy_words">
+        <item>复制</item>
+    </string-array>
+    <string-array name="clipboard_copied_words">
+        <item>已复制</item>
+    </string-array>
+    <string name="island_provider_label">AirSync</string>
+    <string name="island_provider_description">在 Essentials 灵动岛上显示你连接的 Mac 及其电量</string>
+    <string name="island_connected">已连接</string>
+    <string name="island_battery_charging">%1$d%% · 充电中</string>
+    <string name="now_playing_line">🎵 %1$s</string>
+    <string name="battery_percent">%1$d%%</string>
+    <string name="battery_low_percent">%1$d%% · 电量低</string>
+    <string name="island_default_device_name">Mac</string>
+    <string name="island_reconnect">重新连接</string>
+    <string name="island_setting_battery_title">在紧凑灵动岛中显示电量</string>
+    <string name="island_setting_disconnected_title">断开时保持可用</string>
+    <string name="mirror_media_grid_title">最近媒体</string>
+    <string name="tab_media_all">媒体</string>
+    <string name="tab_media_photos">照片</string>
+    <string name="tab_media_videos">视频</string>
+    <string name="media_group_today">今天</string>
+    <string name="media_group_yesterday">昨天</string>
+    <string name="media_group_this_week">本周</string>
+    <string name="media_group_last_week">上周</string>
+    <string name="mirror_media_grid_empty">没有最近的照片或视频</string>
+</resources>
