@@ -28,6 +28,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
 import java.util.LinkedList
+import android.os.SystemClock
+import com.sameerasw.airsync.utils.TimingLog
 
 class MediaNotificationListener : NotificationListenerService() {
 
@@ -657,6 +659,8 @@ class MediaNotificationListener : NotificationListenerService() {
     }
 
     private fun processNotificationForSync(sbn: StatusBarNotification, existing: Boolean = false) {
+        val calledAt = System.currentTimeMillis()
+        val calledAtMono = SystemClock.elapsedRealtime()
         serviceScope.launch {
             try {
                 // Skip notifications from AirSync itself to prevent feedback loops
@@ -740,6 +744,7 @@ class MediaNotificationListener : NotificationListenerService() {
 
                     // Store notification for potential dismissal or actions
                     NotificationDismissalUtil.storeNotification(notificationId, sbn)
+                    TimingLog.notificationPosted(notificationId, sbn.postTime, calledAt, calledAtMono)
 
                     // Extract actions: button or reply
                     val actions = mutableListOf<Pair<String, String>>()

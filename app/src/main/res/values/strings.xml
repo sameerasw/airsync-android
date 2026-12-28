@@ -220,4 +220,11 @@ By tapping "Agree and continue" you consent to this use.</string>
     <string name="media_group_this_week">This week</string>
     <string name="media_group_last_week">Last week</string>
     <string name="mirror_media_grid_empty">No recent photos or videos</string>
+    <string name="timing_logs_title">Timing logs</string>
+    <string name="timing_logs_toggle">Record timing logs</string>
+    <string name="timing_logs_description">Writes message timings for latency tests. No message content is recorded.</string>
+    <string name="timing_logs_share">Share logs</string>
+    <string name="timing_logs_clear">Clear logs</string>
+    <string name="timing_logs_cleared">Timing logs cleared</string>
+    <string name="timing_logs_none">No timing logs yet</string>
 </resources>

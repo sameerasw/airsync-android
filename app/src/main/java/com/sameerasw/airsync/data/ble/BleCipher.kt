@@ -12,6 +12,7 @@ class BleCipher(pairingKey: ByteArray, macNonce: ByteArray, phoneNonce: ByteArra
 
     private val sendKey: ByteArray
     private val receiveKey: ByteArray
+    val traceLabel: String
     private var sendSeq = 0L
     private val lastAccepted = HashMap<UUID, Long>()
 
@@ -21,6 +22,8 @@ class BleCipher(pairingKey: ByteArray, macNonce: ByteArray, phoneNonce: ByteArra
         val macKey = hmac(root, "airsync/v2/ble/mac".toByteArray(Charsets.US_ASCII) + macNonce + phoneNonce)
         sendKey = if (isPhone) phoneKey else macKey
         receiveKey = if (isPhone) macKey else phoneKey
+        traceLabel = hmac(phoneKey, "airsync/v2/ble/trace".toByteArray(Charsets.US_ASCII))
+            .copyOf(4).joinToString("") { "%02x".format(it) }
     }
 
     @Synchronized
@@ -48,6 +51,8 @@ class BleCipher(pairingKey: ByteArray, macNonce: ByteArray, phoneNonce: ByteArra
     }
 
     companion object {
+        fun seqOf(frame: ByteArray): Long = ByteBuffer.wrap(frame, 1, 8).long
+
         const val VERSION: Byte = 0x01
         const val OVERHEAD = 1 + 8 + 16
 

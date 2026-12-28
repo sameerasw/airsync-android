@@ -146,8 +146,8 @@ class BleConnectionManager(private val context: Context) {
     val isAuthenticated: Boolean
         get() = bleServer?.isAuthenticated ?: false
 
-    fun sendChunkedNotification(characteristicUuid: java.util.UUID, payload: String): Boolean =
-        bleServer?.sendChunkedNotification(characteristicUuid, payload) == true
+    fun sendChunkedNotification(characteristicUuid: java.util.UUID, payload: String, traceId: String? = null): Boolean =
+        bleServer?.sendChunkedNotification(characteristicUuid, payload, traceId) == true
 
     fun sendNotification(characteristicUuid: java.util.UUID, data: ByteArray): Boolean =
         bleServer?.sendNotification(characteristicUuid, data) == true

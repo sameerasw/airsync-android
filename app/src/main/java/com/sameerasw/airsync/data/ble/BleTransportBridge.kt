@@ -31,9 +31,14 @@ object BleTransportBridge {
 
     // --- Outbound (Android -> Mac) ---
 
-    fun sendNotification(pkg: String, appName: String, title: String, text: String): Boolean {
-        val payload = listOf(pkg, appName, title, text).joinToString(BleConstants.DELIMITER)
-        return gattServer?.sendChunkedNotification(BleConstants.CHAR_NOTIFICATION_DATA, payload) == true
+    fun sendNotification(pkg: String, appName: String, title: String, text: String, id: String? = null, traceId: String? = null): Boolean {
+        val server = gattServer ?: return false
+        val payload = if (server.isEncrypted && !id.isNullOrEmpty()) {
+            BleNotificationPayload.sealed(pkg, appName, title, text, id)
+        } else {
+            BleNotificationPayload.plain(pkg, appName, title, text)
+        }
+        return server.sendChunkedNotification(BleConstants.CHAR_NOTIFICATION_DATA, payload, traceId)
     }
 
     fun sendBatteryStatus(battery: BatteryInfo) {
@@ -206,7 +211,7 @@ object BleTransportBridge {
             val actionName = parts[1]
             // Reply text is optional and was previously dropped, so inline replies
             // never worked over BLE. Empty means "plain button", not an empty reply.
-            val replyText = parts.getOrNull(2)?.takeIf { it.isNotEmpty() }
+            val replyText = parts.drop(2).joinToString(BleConstants.DELIMITER).takeIf { it.isNotEmpty() }
             com.sameerasw.airsync.utils.NotificationDismissalUtil.performNotificationAction(
                 id,
                 actionName,

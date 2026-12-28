@@ -84,6 +84,7 @@ object ClipboardSyncManager {
      */
     private fun syncClipboardToDesktop(text: String, sensitive: Boolean = false) {
         if (text.isBlank()) return
+        if (!sensitive) TimingLog.clipboardCaptured()
 
         syncScope.launch(Dispatchers.IO) {
             try {
@@ -256,6 +257,7 @@ object ClipboardSyncManager {
      */
     fun syncTextToDesktop(text: String, sensitive: Boolean = false): Boolean {
         if (text.isBlank()) return false
+        if (!sensitive) TimingLog.clipboardCaptured()
 
         return try {
             val clipboardJson = JsonUtil.createClipboardUpdateJson(text, sensitive)

@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import com.sameerasw.airsync.R
 import com.sameerasw.airsync.utils.HapticUtil
+import androidx.compose.ui.res.stringResource
 
 @Composable
 fun DeveloperModeCard(
@@ -45,6 +46,10 @@ fun DeveloperModeCard(
     onClearIconSyncMessage: () -> Unit,
     isConnected: Boolean,
     onRestartBleServer: (() -> Unit)? = null,
+    timingLogsEnabled: Boolean = false,
+    onToggleTimingLogs: ((Boolean) -> Unit)? = null,
+    onShareTimingLogs: (() -> Unit)? = null,
+    onClearTimingLogs: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val haptics = LocalHapticFeedback.current
@@ -218,6 +223,41 @@ fun DeveloperModeCard(
                                 }) {
                                     Text("Dismiss", style = MaterialTheme.typography.labelMedium)
                                 }
+                            }
+                        }
+                    }
+
+                    onToggleTimingLogs?.let { toggleTiming ->
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            stringResource(R.string.timing_logs_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        IconToggleItem(
+                            title = stringResource(R.string.timing_logs_toggle),
+                            description = stringResource(R.string.timing_logs_description),
+                            isChecked = timingLogsEnabled,
+                            onCheckedChange = toggleTiming
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    HapticUtil.performClick(haptics)
+                                    onShareTimingLogs?.invoke()
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(stringResource(R.string.timing_logs_share))
+                            }
+                            Button(
+                                onClick = {
+                                    HapticUtil.performClick(haptics)
+                                    onClearTimingLogs?.invoke()
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(stringResource(R.string.timing_logs_clear))
                             }
                         }
                     }

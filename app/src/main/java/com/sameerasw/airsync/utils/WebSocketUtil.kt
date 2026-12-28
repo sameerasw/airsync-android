@@ -332,7 +332,10 @@ object WebSocketUtil {
                                 val type = json.optString("type")
                                 val id = json.optString("id")
                                 if (type == "ack") {
-                                    json.optJSONObject("data")?.optString("id")?.let { outbox.ack(it) }
+                                    json.optJSONObject("data")?.optString("id")?.let {
+                                        outbox.ack(it)
+                                        TimingLog.event("ack", "", "phone_to_mac", "wifi", envelopeId = it)
+                                    }
                                     return true
                                 }
                                 if (type !in INCOMING_ACK_TYPES || !Outbox.isValidId(id)) return false
@@ -340,7 +343,13 @@ object WebSocketUtil {
                                     writeFrame(webSocket, Outbox.ackJson(id), auth)
                                     return true
                                 }
+                                if (type == "clipboardUpdate" && TimingLog.enabled) {
+                                    TimingLog.event("t2", "clipboard", "mac_to_phone", "wifi", envelopeId = id, size = message.toByteArray().size)
+                                }
                                 WebSocketMessageHandler.handleIncomingMessage(context, message)
+                                if (type == "clipboardUpdate" && TimingLog.enabled) {
+                                    TimingLog.event("t3_written", "clipboard", "mac_to_phone", "wifi", envelopeId = id, size = message.toByteArray().size)
+                                }
                                 writeFrame(webSocket, Outbox.ackJson(id), auth)
                                 updateLastSyncTime(context)
                                 onMessageReceived?.invoke(message)
@@ -727,6 +736,7 @@ object WebSocketUtil {
                 if (!outboxReady) return outbox.add(item, System.currentTimeMillis()) || writeFrame(socket, item.payload, activeAuth)
                 Log.d(TAG, "Sending message via WebSocket: ${if (sensitive) "[sensitive]" else message}")
                 val sent = writeFrame(socket, item.payload, activeAuth)
+                if (sent && TimingLog.enabled) TimingLog.sent(traceType(item.kind), "wifi", item.id, item.payload.toByteArray().size)
                 if (sent && peerVerified.get()) outbox.add(item.copy(written = true), System.currentTimeMillis())
                 return sent
             }
@@ -734,7 +744,7 @@ object WebSocketUtil {
         val ble = com.sameerasw.airsync.AirSyncApp.getBleConnectionManager()
         if (ble != null && ble.isAuthenticated) {
             Log.d(TAG, "WebSocket not connected, falling back to BLE: ${if (sensitive) "[sensitive]" else message}")
-            if (sendOverBLE(message)) return true
+            if (sendOverBLE(message, item.id)) return true
         }
         outbox.add(item, System.currentTimeMillis())
         Log.w(TAG, "Neither WebSocket nor BLE connected, cannot send message")
@@ -752,6 +762,13 @@ object WebSocketUtil {
         val id = java.util.UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
         val payload = MessageEnvelope.stamp(message, id = id, ts = now)
+        if (TimingLog.enabled) {
+            val size = payload.toByteArray().size
+            when (type) {
+                "notification" -> TimingLog.bind("notification", id, size, data.optString("id"))
+                "clipboardUpdate" -> TimingLog.bind("clipboard", id, size)
+            }
+        }
         return when (type) {
             "notification" -> Outbox.Item(
                 id, Outbox.Kind.NOTIFICATION, payload, now,
@@ -764,11 +781,14 @@ object WebSocketUtil {
         }
     }
 
+    private fun traceType(kind: Outbox.Kind): String = if (kind == Outbox.Kind.CLIPBOARD) "clipboard" else "notification"
+
     private fun flushOutbox(socket: WebSocket, auth: SocketAuth?) {
         synchronized(outboxLock) {
             val verified = peerVerified.get()
             for (item in outbox.pending(System.currentTimeMillis())) {
                 if (!writeFrame(socket, item.payload, auth)) break
+                if (TimingLog.enabled) TimingLog.sent(traceType(item.kind), "wifi", item.id, item.payload.toByteArray().size)
                 if (verified) outbox.markWritten(item.id) else outbox.remove(item.id)
             }
             outboxReady = true
@@ -807,7 +827,7 @@ object WebSocketUtil {
         }
     }
 
-    private fun sendOverBLE(message: String): Boolean {
+    private fun sendOverBLE(message: String, traceId: String? = null): Boolean {
         // The BLE protocol has no "sensitive" flag, so the Mac would treat the text as ordinary
         // clipboard data. Drop it instead of sending it without the flag.
         if (isSensitiveMessage(message)) {
@@ -844,7 +864,7 @@ object WebSocketUtil {
 
                 "clipboard", "clipboardUpdate" -> {
                     val content = data.optString("text", data.optString("content"))
-                    return ble.sendChunkedNotification(BleConstants.CHAR_CLIPBOARD_DATA_NOTIFY, content)
+                    return ble.sendChunkedNotification(BleConstants.CHAR_CLIPBOARD_DATA_NOTIFY, content, traceId)
                 }
 
                 "notificationUpdate" -> {
@@ -874,7 +894,7 @@ object WebSocketUtil {
                     val appName = data.optString("app")
                     val title = data.optString("title")
                     val body = data.optString("body")
-                    return BleTransportBridge.sendNotification(pkg, appName, title, body)
+                    return BleTransportBridge.sendNotification(pkg, appName, title, body, data.optString("id"), traceId)
                 }
 
                 "lockStatus" -> {

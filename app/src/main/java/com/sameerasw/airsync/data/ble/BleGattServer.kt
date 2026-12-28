@@ -33,6 +33,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
+import com.sameerasw.airsync.utils.TimingLog
 
 @SuppressLint("MissingPermission")
 class BleGattServer(private val context: Context) {
@@ -71,6 +72,7 @@ class BleGattServer(private val context: Context) {
     private val securityPrefs = context.getSharedPreferences("ble_security", Context.MODE_PRIVATE)
     @Volatile private var authenticatedDevice: BluetoothDevice? = null
     @Volatile private var cipher: BleCipher? = null
+    val isEncrypted: Boolean get() = cipher != null
     private val frameBuffers = java.util.concurrent.ConcurrentHashMap<UUID, BleFrameReassembler>()
     @Volatile private var lastInboundAt = 0L
     @Volatile private var generation = 0
@@ -456,13 +458,20 @@ class BleGattServer(private val context: Context) {
                 Log.w(TAG, "Dropping BLE frame on $uuid: failed to open")
                 return
             }
+            val bleKey = "${sessionCipher.traceLabel}:${BleCipher.seqOf(frame)}"
+            if (uuid == BleConstants.CHAR_CLIPBOARD_DATA_WRITE) {
+                TimingLog.event("t2", "clipboard", "mac_to_phone", "ble", bleKey = bleKey, size = plain.size)
+            }
             val text = String(plain, Charsets.UTF_8)
             when (uuid) {
                 BleConstants.CHAR_MAC_BATTERY -> handleMacBattery(plain)
                 BleConstants.CHAR_NOTIFICATION_ACTION -> handleNotificationAction(plain)
                 BleConstants.CHAR_MEDIA_CONTROL -> handleMediaControl(plain)
                 BleConstants.CHAR_MAC_MEDIA_STATE -> handleMacMediaState(text)
-                BleConstants.CHAR_CLIPBOARD_DATA_WRITE -> ClipboardSyncManager.handleClipboardUpdate(context, text)
+                BleConstants.CHAR_CLIPBOARD_DATA_WRITE -> {
+                    ClipboardSyncManager.handleClipboardUpdate(context, text)
+                    TimingLog.event("t3_written", "clipboard", "mac_to_phone", "ble", bleKey = bleKey, size = plain.size)
+                }
                 BleConstants.CHAR_DEVICE_NAME -> MacDeviceStatusManager.updateMacStatus(context, name = text)
                 BleConstants.CHAR_NOTIFICATION_DISMISS -> handleNotificationDismiss(text)
                 else -> Log.w(TAG, "Unknown characteristic write: $uuid")
@@ -841,7 +850,7 @@ class BleGattServer(private val context: Context) {
         return true
     }
 
-    fun sendChunkedNotification(characteristicUuid: UUID, payload: String): Boolean {
+    fun sendChunkedNotification(characteristicUuid: UUID, payload: String, traceId: String? = null): Boolean {
         if (connectedDevices.isEmpty()) return false
         synchronized(sendLock) {
             val device = authenticatedDevice ?: return false
@@ -850,7 +859,12 @@ class BleGattServer(private val context: Context) {
                 val text = if (characteristicUuid == BleConstants.CHAR_NOTIFICATION_DATA) {
                     BleCipher.truncateUtf8(payload, MAX_NOTIFICATION_BYTES - BleCipher.OVERHEAD)
                 } else payload
-                enqueue(characteristicUuid, device, sealedChunks(sessionCipher, text.toByteArray(Charsets.UTF_8), characteristicUuid))
+                val plain = text.toByteArray(Charsets.UTF_8)
+                val frame = sessionCipher.seal(plain, characteristicUuid)
+                enqueue(characteristicUuid, device, BleFrameReassembler.split(frame, negotiatedMtu - 3))
+                traceType(characteristicUuid)?.let { type ->
+                    TimingLog.sent(type, "ble", traceId, plain.size, "${sessionCipher.traceLabel}:${BleCipher.seqOf(frame)}")
+                }
                 return true
             }
 
@@ -863,6 +877,12 @@ class BleGattServer(private val context: Context) {
             enqueue(characteristicUuid, device, BleChunkUtil.splitIntoChunks(truncatedPayload, mtu))
         }
         return true
+    }
+
+    private fun traceType(uuid: UUID): String? = when (uuid) {
+        BleConstants.CHAR_NOTIFICATION_DATA -> "notification"
+        BleConstants.CHAR_CLIPBOARD_DATA_NOTIFY, BleConstants.CHAR_CLIPBOARD_DATA_WRITE -> "clipboard"
+        else -> null
     }
 
     private fun sealedChunks(sessionCipher: BleCipher, plain: ByteArray, uuid: UUID): List<ByteArray> =

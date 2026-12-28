@@ -71,6 +71,9 @@ import com.sameerasw.airsync.utils.HapticUtil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import android.content.Intent
+import androidx.core.content.FileProvider
+import com.sameerasw.airsync.utils.TimingLog
 
 /**
  * SettingsView component that displays all settings cards in a scrollable column.
@@ -111,6 +114,7 @@ fun SettingsView(
     onAvatarLongClickWithPosition: ((Offset) -> Unit)? = null,
     onRippleToggleEnabledWithPosition: ((Offset) -> Unit)? = null
 ) {
+    val timingLogsEnabled by TimingLog.enabledState.collectAsState()
     val haptics = LocalHapticFeedback.current
     var showAppSelectionSheet by remember { mutableStateOf(false) }
     var showMediaAppSelectionSheet by remember { mutableStateOf(false) }
@@ -445,6 +449,15 @@ fun SettingsView(
                         onRestartBleServer = {
                             com.sameerasw.airsync.AirSyncApp.getBleConnectionManager()?.restartServer()
                             Toast.makeText(context, "BLE GATT Server restarted", Toast.LENGTH_SHORT).show()
+                        },
+                        timingLogsEnabled = timingLogsEnabled,
+                        onToggleTimingLogs = { enabled ->
+                            if (enabled) TimingLog.start(context) else TimingLog.stop()
+                        },
+                        onShareTimingLogs = { shareTimingLogs(context) },
+                        onClearTimingLogs = {
+                            TimingLog.clear(context)
+                            Toast.makeText(context, context.getString(R.string.timing_logs_cleared), Toast.LENGTH_SHORT).show()
                         }
                     )
                 }
@@ -793,4 +806,19 @@ fun SettingsCategory(
             content()
         }
     }
+}
+
+private fun shareTimingLogs(context: Context) {
+    val files = TimingLog.files(context)
+    if (files.isEmpty()) {
+        Toast.makeText(context, context.getString(R.string.timing_logs_none), Toast.LENGTH_SHORT).show()
+        return
+    }
+    val uris = ArrayList(files.map { FileProvider.getUriForFile(context, "${context.packageName}.clipfiles", it) })
+    val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+        type = "text/csv"
+        putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(intent, context.getString(R.string.timing_logs_share)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }
