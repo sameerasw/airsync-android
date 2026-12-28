@@ -166,6 +166,14 @@ object WebSocketUtil {
                 return@launch
             }
 
+            val pairingKey = CryptoUtil.parseKey(symmetricKey)
+            if (pairingKey == null) {
+                Log.w(TAG, "Refusing to connect without a valid pairing key")
+                onConnectionStatus?.invoke(false)
+                onHandshakeTimeout?.invoke()
+                return@launch
+            }
+
             isConnecting.set(true)
             handshakeCompleted.set(false)
             notifyConnectionStatusListeners(false)
@@ -197,7 +205,7 @@ object WebSocketUtil {
             }
             currentIpAddress = ipAddress
             currentPort = port
-            currentSymmetricKey = symmetricKey?.let { CryptoUtil.decodeKey(it) }
+            currentSymmetricKey = pairingKey
             currentSymmetricKey?.let { outbox.bind(fingerprint(it)) }
             onConnectionStatusChanged = onConnectionStatus
             onMessageReceived = onMessage
@@ -408,7 +416,8 @@ object WebSocketUtil {
                                     }
                                     plain
                                 } else {
-                                    text
+                                    Log.w(TAG, "Dropping unencrypted WebSocket message")
+                                    return
                                 }
 
                                 auth?.accept(decryptedMessage)?.let { reason ->
@@ -725,7 +734,7 @@ object WebSocketUtil {
         val ble = com.sameerasw.airsync.AirSyncApp.getBleConnectionManager()
         if (ble != null && ble.isAuthenticated) {
             Log.d(TAG, "WebSocket not connected, falling back to BLE: ${if (sensitive) "[sensitive]" else message}")
-            return sendOverBLE(message)
+            if (sendOverBLE(message)) return true
         }
         outbox.add(item, System.currentTimeMillis())
         Log.w(TAG, "Neither WebSocket nor BLE connected, cannot send message")
@@ -772,7 +781,7 @@ object WebSocketUtil {
     }
 
     private fun seal(socket: WebSocket, message: String): Boolean {
-        val key = currentSymmetricKey ?: return socket.send(message)
+        val key = currentSymmetricKey ?: return false
         val sealed = CryptoUtil.encryptMessage(message, key) ?: return false
         return socket.send(sealed)
     }
@@ -816,36 +825,36 @@ object WebSocketUtil {
                     val pkg = data.optString("package")
                     val actionId = data.optString("actionId")
                     val payload = "$pkg|$actionId"
-                    ble.sendChunkedNotification(BleConstants.CHAR_NOTIFICATION_ACTION, payload)
-                    return true
+                    return ble.sendChunkedNotification(BleConstants.CHAR_NOTIFICATION_ACTION, payload)
                 }
 
                 "mediaControl" -> {
                     val action = data.optString("action")
                     // Protocol: type|action
                     val payload = "media|$action"
-                    ble.sendChunkedNotification(BleConstants.CHAR_MAC_CONTROL, payload)
-                    return true
+                    return ble.sendChunkedNotification(BleConstants.CHAR_MAC_CONTROL, payload)
                 }
 
                 "volumeControl" -> {
                     val action = data.optString("action")
                     // Protocol: type|action
                     val payload = "volume|$action"
-                    ble.sendChunkedNotification(BleConstants.CHAR_MAC_CONTROL, payload)
-                    return true
+                    return ble.sendChunkedNotification(BleConstants.CHAR_MAC_CONTROL, payload)
                 }
 
                 "clipboard", "clipboardUpdate" -> {
                     val content = data.optString("text", data.optString("content"))
-                    ble.sendChunkedNotification(BleConstants.CHAR_CLIPBOARD_DATA_NOTIFY, content)
-                    return true
+                    return ble.sendChunkedNotification(BleConstants.CHAR_CLIPBOARD_DATA_NOTIFY, content)
+                }
+
+                "notificationUpdate" -> {
+                    if (!data.optBoolean("dismissed")) return false
+                    return ble.sendChunkedNotification(BleConstants.CHAR_NOTIFICATION_DISMISS_NOTIFY, data.optString("id"))
                 }
 
                 "dismissNotification" -> {
                     val id = data.optString("id")
-                    ble.sendChunkedNotification(BleConstants.CHAR_NOTIFICATION_DISMISS_NOTIFY, id)
-                    return true
+                    return ble.sendChunkedNotification(BleConstants.CHAR_NOTIFICATION_DISMISS_NOTIFY, id)
                 }
 
                 "remoteControl" -> {
@@ -857,8 +866,7 @@ object WebSocketUtil {
                     // Include value if present (e.g. vol_set needs level)
                     val value = if (data.has("value")) data.opt("value")?.toString() else null
                     val payload = if (value != null) "remote|$action|$value" else "remote|$action"
-                    ble.sendChunkedNotification(BleConstants.CHAR_MAC_CONTROL, payload)
-                    return true
+                    return ble.sendChunkedNotification(BleConstants.CHAR_MAC_CONTROL, payload)
                 }
 
                 "notification" -> {
@@ -866,14 +874,12 @@ object WebSocketUtil {
                     val appName = data.optString("app")
                     val title = data.optString("title")
                     val body = data.optString("body")
-                    BleTransportBridge.sendNotification(pkg, appName, title, body)
-                    return true
+                    return BleTransportBridge.sendNotification(pkg, appName, title, body)
                 }
 
                 "lockStatus" -> {
                     val payload = if (data.optBoolean("isLocked")) "lock|1" else "lock|0"
-                    ble.sendChunkedNotification(BleConstants.CHAR_MAC_CONTROL, payload)
-                    return true
+                    return ble.sendChunkedNotification(BleConstants.CHAR_MAC_CONTROL, payload)
                 }
 
                 "status" -> {

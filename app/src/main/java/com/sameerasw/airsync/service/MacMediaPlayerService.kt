@@ -460,7 +460,7 @@ class MacMediaPlayerService : Service() {
                 return
             }
 
-            val controlJson = """{"type":"macMediaControl","data":{"action":"$action"}}"""
+            val controlJson = """{"type":"macMediaControl","data":{"action":"${com.sameerasw.airsync.utils.JsonUtil.escape(action)}"}}"""
             com.sameerasw.airsync.utils.WebSocketUtil.sendMessage(controlJson)
             Log.d(TAG, "Sent Mac media control: $action")
         } catch (e: Exception) {

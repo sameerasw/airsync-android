@@ -31,9 +31,9 @@ object BleTransportBridge {
 
     // --- Outbound (Android -> Mac) ---
 
-    fun sendNotification(pkg: String, appName: String, title: String, text: String) {
+    fun sendNotification(pkg: String, appName: String, title: String, text: String): Boolean {
         val payload = listOf(pkg, appName, title, text).joinToString(BleConstants.DELIMITER)
-        gattServer?.sendChunkedNotification(BleConstants.CHAR_NOTIFICATION_DATA, payload)
+        return gattServer?.sendChunkedNotification(BleConstants.CHAR_NOTIFICATION_DATA, payload) == true
     }
 
     fun sendBatteryStatus(battery: BatteryInfo) {

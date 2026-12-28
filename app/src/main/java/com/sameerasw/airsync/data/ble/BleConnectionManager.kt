@@ -24,6 +24,10 @@ class BleConnectionManager(private val context: Context) {
     private var bleServer: BleGattServer? = null
 
     private var isBleEnabled = false
+    private var lastRegularConnection = false
+    private var lastManuallyDisconnected = false
+    private var lastPaused = false
+    private var adapterReceiver: android.content.BroadcastReceiver? = null
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val _serverFlow = kotlinx.coroutines.flow.MutableStateFlow<BleGattServer?>(null)
@@ -40,6 +44,22 @@ class BleConnectionManager(private val context: Context) {
             _serverFlow.value = bleServer
             BleTransportBridge.initialize(bleServer!!)
         }
+        registerAdapterReceiver()
+
+        scope.launch {
+            var wasAuthenticated = false
+            connectionState.collect { state ->
+                val authenticated = state == BleGattServer.BleConnectionState.AUTHENTICATED
+                try {
+                    com.sameerasw.airsync.widget.AirSyncWidgetProvider.updateAllWidgets(context)
+                } catch (_: Exception) {
+                }
+                if (wasAuthenticated && !authenticated && !WebSocketUtil.isWifiConnected()) {
+                    com.sameerasw.airsync.utils.MacDeviceStatusManager.cleanup(context)
+                }
+                wasAuthenticated = authenticated
+            }
+        }
 
         scope.launch {
             combine(
@@ -52,6 +72,9 @@ class BleConnectionManager(private val context: Context) {
                 BleInputs(enabled, manuallyDisconnected, isPaused, wsConnected)
             }.collectLatest { inputs ->
                 isBleEnabled = inputs.enabled
+                lastRegularConnection = inputs.wsConnected
+                lastManuallyDisconnected = inputs.manuallyDisconnected
+                lastPaused = inputs.isPaused
                 updateBleState(
                     regularConnectionActive = inputs.wsConnected,
                     manuallyDisconnected = inputs.manuallyDisconnected,
@@ -64,10 +87,10 @@ class BleConnectionManager(private val context: Context) {
     private fun updateBleState(regularConnectionActive: Boolean, manuallyDisconnected: Boolean, isPaused: Boolean = false) {
         if (isPaused || !isBleEnabled) {
             Log.d(TAG, "BLE paused or disabled in settings, stopping/pausing server")
-            bleServer?.pauseAdvertising()
-            if (isPaused) {
+            if (isPaused || bleServer?.isAuthenticated == true) {
                 bleServer?.disconnectAllConnectedDevices()
             }
+            bleServer?.pauseAdvertising()
             return
         }
 
@@ -83,21 +106,51 @@ class BleConnectionManager(private val context: Context) {
         }
     }
 
+    private fun registerAdapterReceiver() {
+        if (adapterReceiver != null) return
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(ctx: Context, intent: android.content.Intent) {
+                when (intent.getIntExtra(android.bluetooth.BluetoothAdapter.EXTRA_STATE, -1)) {
+                    android.bluetooth.BluetoothAdapter.STATE_TURNING_OFF,
+                    android.bluetooth.BluetoothAdapter.STATE_OFF -> bleServer?.onAdapterOff()
+
+                    android.bluetooth.BluetoothAdapter.STATE_ON -> updateBleState(
+                        regularConnectionActive = lastRegularConnection,
+                        manuallyDisconnected = lastManuallyDisconnected,
+                        isPaused = lastPaused
+                    )
+                }
+            }
+        }
+        androidx.core.content.ContextCompat.registerReceiver(
+            context,
+            receiver,
+            android.content.IntentFilter(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED),
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        adapterReceiver = receiver
+    }
+
     fun stop() {
         scope.cancel()
+        adapterReceiver?.let {
+            try {
+                context.unregisterReceiver(it)
+            } catch (_: Exception) {
+            }
+        }
+        adapterReceiver = null
         bleServer?.stop()
     }
 
     val isAuthenticated: Boolean
         get() = bleServer?.isAuthenticated ?: false
 
-    fun sendChunkedNotification(characteristicUuid: java.util.UUID, payload: String) {
-        bleServer?.sendChunkedNotification(characteristicUuid, payload)
-    }
+    fun sendChunkedNotification(characteristicUuid: java.util.UUID, payload: String): Boolean =
+        bleServer?.sendChunkedNotification(characteristicUuid, payload) == true
 
-    fun sendNotification(characteristicUuid: java.util.UUID, data: ByteArray) {
-        bleServer?.sendNotification(characteristicUuid, data)
-    }
+    fun sendNotification(characteristicUuid: java.util.UUID, data: ByteArray): Boolean =
+        bleServer?.sendNotification(characteristicUuid, data) == true
 
     fun disconnectAllConnectedDevices() {
         bleServer?.disconnectAllConnectedDevices()

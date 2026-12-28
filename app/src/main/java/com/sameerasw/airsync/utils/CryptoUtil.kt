@@ -14,6 +14,15 @@ object CryptoUtil {
     private const val NONCE_SIZE_BYTES = 12
     private const val TAG_SIZE_BITS = 128
 
+    fun parseKey(base64Key: String?): SecretKey? {
+        val bytes = try {
+            java.util.Base64.getDecoder().decode(base64Key?.trim() ?: return null)
+        } catch (_: IllegalArgumentException) {
+            return null
+        }
+        return if (bytes.size == 32) SecretKeySpec(bytes, "AES") else null
+    }
+
     fun decodeKey(base64Key: String): SecretKey {
         val keyBytes = Base64.decode(base64Key, Base64.DEFAULT)
         return SecretKeySpec(keyBytes, "AES")

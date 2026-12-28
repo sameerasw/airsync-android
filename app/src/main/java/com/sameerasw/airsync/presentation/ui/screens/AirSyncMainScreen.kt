@@ -472,68 +472,20 @@ fun AirSyncMainScreen(
         if (result.resultCode == android.app.Activity.RESULT_OK) {
             val qrCode = result.data?.getStringExtra("QR_CODE")
             if (!qrCode.isNullOrEmpty()) {
-                // Parse the QR code (expected format: airsync://ip:port?name=...&plus=...&key=...)
-                try {
-                    val uri = qrCode.toUri()
+                val pairing = com.sameerasw.airsync.utils.PairingLink.parse(qrCode)
+                if (pairing != null) {
+                    viewModel.updateIpAddress(pairing.ip)
+                    viewModel.updatePort(pairing.port.toString())
+                    viewModel.updateManualPcName(pairing.name ?: "")
+                    viewModel.updateManualIsPlus(pairing.isPlus)
+                    viewModel.updateSymmetricKey(pairing.key)
 
-                    // Handle potential multiple IPs in host part (e.g., ip1,ip2,ip3)
-                    var ip = uri.host ?: ""
-                    var port = uri.port.takeIf { it != -1 }?.toString() ?: ""
-
-                    if (ip.isEmpty() || port.isEmpty()) {
-                        // Fallback manual parsing if URI host is null due to commas
-                        val authority = qrCode.substringAfter("://").substringBefore("?")
-                        if (authority.contains(":")) {
-                            ip = authority.substringBeforeLast(":")
-                            port = authority.substringAfterLast(":")
-                        } else {
-                            ip = authority
-                        }
+                    scope.launch {
+                        delay(300)
+                        connect()
                     }
-
-                    // Parse query parameters
-                    var pcName: String? = null
-                    var isPlus = false
-                    var symmetricKey: String? = null
-
-                    val queryPart = uri.toString().substringAfter('?', "")
-                    if (queryPart.isNotEmpty()) {
-                        val params = queryPart.split('?')
-                        val paramMap = params.associate { param ->
-                            val parts = param.split('=', limit = 2)
-                            val key = parts.getOrNull(0) ?: ""
-                            val value = parts.getOrNull(1) ?: ""
-                            key to value
-                        }
-                        pcName = paramMap["name"]?.let { URLDecoder.decode(it, "UTF-8") }
-                        isPlus = paramMap["plus"]?.toBooleanStrictOrNull() ?: false
-                        symmetricKey = paramMap["key"]
-                    }
-
-                    if (ip.isNotEmpty() && port.isNotEmpty()) {
-                        // Update UI state with scanned values
-                        viewModel.updateIpAddress(ip)
-                        viewModel.updatePort(port)
-                        viewModel.updateManualPcName(pcName ?: "")
-                        viewModel.updateManualIsPlus(isPlus)
-                        if (!symmetricKey.isNullOrEmpty()) {
-                            viewModel.updateSymmetricKey(symmetricKey)
-                        }
-
-                        // Trigger connection
-                        scope.launch {
-                            delay(300)  // Brief delay to ensure UI updates
-                            connect()
-                        }
-                    } else {
-                        Toast.makeText(context, "Invalid QR code format", Toast.LENGTH_SHORT).show()
-                    }
-                } catch (e: Exception) {
-                    Toast.makeText(
-                        context,
-                        "Failed to parse QR code: ${e.message}",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                } else {
+                    Toast.makeText(context, "Invalid QR code format", Toast.LENGTH_SHORT).show()
                 }
             }
         }
