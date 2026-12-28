@@ -59,6 +59,14 @@ object WebSocketUtil {
     private val failedAttempts = java.util.concurrent.atomic.AtomicInteger(0)
 
     private var handshakeTimeoutJob: Job? = null
+
+    private val outbox = Outbox()
+    private val recentIds = RecentIds()
+    private val outboxLock = Any()
+    private val peerVerified = AtomicBoolean(false)
+    @Volatile private var outboxReady = false
+    private val ACK_TYPES = setOf("notification", "notificationUpdate", "clipboardUpdate")
+    private val INCOMING_ACK_TYPES = setOf("clipboardUpdate", "notificationAction", "dismissNotification")
     private var connectionAttemptJob: Job? = null
 
     // Auto-reconnect machinery
@@ -187,6 +195,7 @@ object WebSocketUtil {
             currentIpAddress = ipAddress
             currentPort = port
             currentSymmetricKey = symmetricKey?.let { CryptoUtil.decodeKey(it) }
+            currentSymmetricKey?.let { outbox.bind(fingerprint(it)) }
             onConnectionStatusChanged = onConnectionStatus
             onMessageReceived = onMessage
 
@@ -291,7 +300,35 @@ object WebSocketUtil {
                                     Log.w(TAG, "Mac failed authentication")
                                     handshakeTimeoutJob?.cancel()
                                     failHandshake(webSocket, 4003, "Authentication failed")
+                                } else if (webSocket == WebSocketUtil.webSocket) {
+                                    peerVerified.set(true)
                                 }
+                            }
+
+                            private fun handleTracked(webSocket: WebSocket, message: String): Boolean {
+                                if (!peerVerified.get() || webSocket != WebSocketUtil.webSocket) return false
+                                if (!message.contains("\"ack\"") && INCOMING_ACK_TYPES.none { message.contains("\"$it\"") }) return false
+                                val json = try {
+                                    JSONObject(message)
+                                } catch (_: Exception) {
+                                    return false
+                                }
+                                val type = json.optString("type")
+                                val id = json.optString("id")
+                                if (type == "ack") {
+                                    json.optJSONObject("data")?.optString("id")?.let { outbox.ack(it) }
+                                    return true
+                                }
+                                if (type !in INCOMING_ACK_TYPES || !Outbox.isValidId(id)) return false
+                                if (!recentIds.firstSighting(id)) {
+                                    sendSealed(webSocket, Outbox.ackJson(id))
+                                    return true
+                                }
+                                WebSocketMessageHandler.handleIncomingMessage(context, message)
+                                sendSealed(webSocket, Outbox.ackJson(id))
+                                updateLastSyncTime(context)
+                                onMessageReceived?.invoke(message)
+                                return true
                             }
 
                             override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -311,6 +348,8 @@ object WebSocketUtil {
                                 isSocketOpen.set(true)
                                 updateConnectedStatus(false)
                                 isConnecting.set(true)
+                                peerVerified.set(false)
+                                outboxReady = false
 
                                 auth = currentSymmetricKey?.let { SocketAuth(it) }
                                 auth?.let { sendSealed(webSocket, it.helloJson()) }
@@ -378,6 +417,7 @@ object WebSocketUtil {
                                     val handshakeOk = macInfo != null
                                     if (handshakeOk) {
                                         handshakeCompleted.set(true)
+                                        flushOutbox(webSocket)
                                         try {
                                             AirSyncWidgetProvider.updateAllWidgets(context)
                                         } catch (_: Exception) {
@@ -418,6 +458,8 @@ object WebSocketUtil {
                                         }
                                     }
                                 }
+
+                                if (handleTracked(webSocket, decryptedMessage)) return
 
                                 WebSocketMessageHandler.handleIncomingMessage(
                                     context,
@@ -623,6 +665,7 @@ object WebSocketUtil {
      */
     fun sendMessage(message: String): Boolean {
         val sensitive = isSensitiveMessage(message)
+        trackedItem(message, sensitive)?.let { return sendTracked(it, message, sensitive) }
         // Allow sending as soon as the socket is open (even before handshake completes)
         if (isSocketOpen.get() && webSocket != null) {
             Log.d(TAG, "Sending message via WebSocket: ${if (sensitive) "[sensitive]" else message}")
@@ -643,6 +686,75 @@ object WebSocketUtil {
             Log.w(TAG, "Neither WebSocket nor BLE connected, cannot send message")
             return false
         }
+    }
+
+    private fun sendTracked(item: Outbox.Item, message: String, sensitive: Boolean): Boolean {
+        synchronized(outboxLock) {
+            val socket = webSocket
+            if (isSocketOpen.get() && socket != null) {
+                if (!outboxReady) return outbox.add(item, System.currentTimeMillis()) || sendSealedOrPlain(socket, item.payload)
+                Log.d(TAG, "Sending message via WebSocket: ${if (sensitive) "[sensitive]" else message}")
+                val sent = sendSealedOrPlain(socket, item.payload)
+                if (sent && peerVerified.get()) outbox.add(item.copy(written = true), System.currentTimeMillis())
+                return sent
+            }
+        }
+        val ble = com.sameerasw.airsync.AirSyncApp.getBleConnectionManager()
+        if (ble != null && ble.isAuthenticated) {
+            Log.d(TAG, "WebSocket not connected, falling back to BLE: ${if (sensitive) "[sensitive]" else message}")
+            return sendOverBLE(message)
+        }
+        outbox.add(item, System.currentTimeMillis())
+        Log.w(TAG, "Neither WebSocket nor BLE connected, cannot send message")
+        return false
+    }
+
+    private fun trackedItem(message: String, sensitive: Boolean): Outbox.Item? {
+        val type = Outbox.typeOf(message) ?: return null
+        if (type !in ACK_TYPES) return null
+        val data = try {
+            JSONObject(message).optJSONObject("data") ?: JSONObject()
+        } catch (_: Exception) {
+            return null
+        }
+        val id = java.util.UUID.randomUUID().toString()
+        val now = System.currentTimeMillis()
+        val payload = MessageEnvelope.stamp(message, id = id, ts = now)
+        return when (type) {
+            "notification" -> Outbox.Item(
+                id, Outbox.Kind.NOTIFICATION, payload, now,
+                key = data.optString("id"),
+                transient = data.has("progress") || data.has("progressMax") ||
+                        data.has("progressIndeterminate") || data.optBoolean("ongoing", false)
+            )
+            "notificationUpdate" -> Outbox.Item(id, Outbox.Kind.DISMISSAL, payload, now, key = data.optString("id"))
+            else -> Outbox.Item(id, Outbox.Kind.CLIPBOARD, payload, now, sensitive = sensitive)
+        }
+    }
+
+    private fun flushOutbox(socket: WebSocket) {
+        synchronized(outboxLock) {
+            val verified = peerVerified.get()
+            for (item in outbox.pending(System.currentTimeMillis())) {
+                if (!sendSealedOrPlain(socket, item.payload)) break
+                if (verified) outbox.markWritten(item.id) else outbox.remove(item.id)
+            }
+            outboxReady = true
+        }
+    }
+
+    private fun sendSealedOrPlain(socket: WebSocket, message: String): Boolean {
+        val key = currentSymmetricKey ?: return socket.send(message)
+        val sealed = CryptoUtil.encryptMessage(message, key) ?: return false
+        return socket.send(sealed)
+    }
+
+    private fun fingerprint(key: javax.crypto.SecretKey): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest(key.encoded)
+            .joinToString("") { "%02x".format(it) }
+
+    fun noteIncomingClipboard() {
+        outbox.noteIncomingClipboard(System.currentTimeMillis())
     }
 
     private fun sendSealed(socket: WebSocket, message: String): Boolean {
@@ -787,7 +899,10 @@ object WebSocketUtil {
 
         if (manual) {
             sendMessage("{\"type\":\"userDisconnected\",\"data\":{}}")
+            outbox.clear()
         }
+        peerVerified.set(false)
+        outboxReady = false
 
         updateConnectedStatus(false)
         isConnecting.set(false)

@@ -161,6 +161,7 @@ object ClipboardSyncManager {
         try {
             lastReceivedText = text
             lastReceivedAt = SystemClock.elapsedRealtime()
+            WebSocketUtil.noteIncomingClipboard()
 
             // Always update clipboard with the full received text
             val updated = ClipboardUtil.setClipboardText(context, text, sensitive)
