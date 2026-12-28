@@ -38,6 +38,8 @@ import java.util.concurrent.ConcurrentLinkedQueue
 class BleGattServer(private val context: Context) {
     companion object {
         private const val TAG = "BleGattServer"
+        private const val ENCRYPTED_KEY_PREF = "encryptedKeyFingerprint"
+        private const val MAX_NOTIFICATION_BYTES = 500
         private val authenticatedFlag = java.util.concurrent.atomic.AtomicBoolean(false)
         fun isAnyAuthenticated(): Boolean = authenticatedFlag.get()
     }
@@ -63,7 +65,12 @@ class BleGattServer(private val context: Context) {
     val connectionState = _connectionState.asStateFlow()
 
     private val connectedDevices = mutableSetOf<BluetoothDevice>()
-    private val characteristicQueues = mutableMapOf<UUID, ConcurrentLinkedQueue<ByteArray>>()
+    private val characteristicQueues = mutableMapOf<UUID, ConcurrentLinkedQueue<Pair<BluetoothDevice, ByteArray>>>()
+    private val sendLock = Any()
+    private val securityPrefs = context.getSharedPreferences("ble_security", Context.MODE_PRIVATE)
+    @Volatile private var authenticatedDevice: BluetoothDevice? = null
+    @Volatile private var cipher: BleCipher? = null
+    private val frameBuffers = java.util.concurrent.ConcurrentHashMap<UUID, BleFrameReassembler>()
     private val isSending = mutableMapOf<UUID, Boolean>()
 
     var isAuthenticated = false
@@ -121,6 +128,7 @@ class BleGattServer(private val context: Context) {
         _connectionState.value = BleConnectionState.DISCONNECTED
         isAuthenticated = false
         authenticatedFlag.set(false)
+        clearSession()
         isAdvertisingPaused = false
     }
 
@@ -288,6 +296,12 @@ class BleGattServer(private val context: Context) {
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 Log.d(TAG, "Device disconnected: ${device.address}")
                 connectedDevices.remove(device)
+                pendingChallenges.remove(device.address)
+                if (device == authenticatedDevice) {
+                    isAuthenticated = false
+                    authenticatedFlag.set(false)
+                    clearSession()
+                }
                 if (connectedDevices.isEmpty()) {
                     stopHeartbeat()
                     _connectionState.value =
@@ -351,7 +365,7 @@ class BleGattServer(private val context: Context) {
         ) {
             Log.d(TAG, "Write request for ${characteristic.uuid}, length: ${value.size}")
 
-            if (characteristic.uuid != BleConstants.CHAR_AUTH_TOKEN && !isAuthenticated) {
+            if (characteristic.uuid != BleConstants.CHAR_AUTH_TOKEN && (!isAuthenticated || device != authenticatedDevice)) {
                 Log.w(
                     TAG,
                     "Blocked unauthorized write request to ${characteristic.uuid} from ${device.address}"
@@ -364,6 +378,15 @@ class BleGattServer(private val context: Context) {
                         offset,
                         null
                     )
+                }
+                return
+            }
+
+            val sessionCipher = cipher
+            if (sessionCipher != null && characteristic.uuid != BleConstants.CHAR_AUTH_TOKEN) {
+                handleSealedWrite(sessionCipher, characteristic.uuid, value)
+                if (responseNeeded) {
+                    gattServer?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, null)
                 }
                 return
             }
@@ -416,6 +439,25 @@ class BleGattServer(private val context: Context) {
                     offset,
                     value
                 )
+            }
+        }
+
+        private fun handleSealedWrite(sessionCipher: BleCipher, uuid: UUID, value: ByteArray) {
+            val frame = frameBuffers.getOrPut(uuid) { BleFrameReassembler() }.add(value) ?: return
+            val plain = sessionCipher.open(frame, uuid) ?: run {
+                Log.w(TAG, "Dropping BLE frame on $uuid: failed to open")
+                return
+            }
+            val text = String(plain, Charsets.UTF_8)
+            when (uuid) {
+                BleConstants.CHAR_MAC_BATTERY -> handleMacBattery(plain)
+                BleConstants.CHAR_NOTIFICATION_ACTION -> handleNotificationAction(plain)
+                BleConstants.CHAR_MEDIA_CONTROL -> handleMediaControl(plain)
+                BleConstants.CHAR_MAC_MEDIA_STATE -> handleMacMediaState(text)
+                BleConstants.CHAR_CLIPBOARD_DATA_WRITE -> ClipboardSyncManager.handleClipboardUpdate(context, text)
+                BleConstants.CHAR_DEVICE_NAME -> MacDeviceStatusManager.updateMacStatus(context, name = text)
+                BleConstants.CHAR_NOTIFICATION_DISMISS -> handleNotificationDismiss(text)
+                else -> Log.w(TAG, "Unknown characteristic write: $uuid")
             }
         }
 
@@ -479,12 +521,19 @@ class BleGattServer(private val context: Context) {
         }
     }
 
-    private val pendingChallenges =
-        java.util.concurrent.ConcurrentHashMap<String, Pair<ByteArray, ByteArray>>()
+    private data class Challenge(val clientNonce: ByteArray, val serverNonce: ByteArray, val version: Int)
+
+    private val pendingChallenges = java.util.concurrent.ConcurrentHashMap<String, Challenge>()
 
     private fun rejectAuth(device: BluetoothDevice) {
         pendingChallenges.remove(device.address)
-        sendNotification(BleConstants.CHAR_AUTH_RESULT, byteArrayOf(BleConstants.AUTH_FAILED))
+        sendNotification(BleConstants.CHAR_AUTH_RESULT, byteArrayOf(BleConstants.AUTH_FAILED), device)
+    }
+
+    private fun clearSession() {
+        authenticatedDevice = null
+        cipher = null
+        frameBuffers.clear()
     }
 
     private fun handleAuthRequest(device: BluetoothDevice, value: ByteArray) {
@@ -496,29 +545,50 @@ class BleGattServer(private val context: Context) {
                 return@launch
             }
             val token = BleTransportBridge.deriveAuthToken(storedKey)
+            val keyBytes = try {
+                java.util.Base64.getDecoder().decode(storedKey)
+            } catch (_: IllegalArgumentException) {
+                rejectAuth(device)
+                return@launch
+            }
+            val keyFingerprint = BleCipher.fingerprint(keyBytes)
             val nonceBytes = BleConstants.AUTH_NONCE_BYTES
             val proofBytes = BleConstants.AUTH_PROOF_BYTES
+            val helloVersion = value.firstOrNull()?.let { BleAuthPolicy.versionFor(it) }
 
             when {
-                value.size == 1 + nonceBytes && value[0] == BleConstants.AUTH_HELLO -> {
+                value.size == 1 + nonceBytes && helloVersion != null -> {
+                    if (!BleAuthPolicy.acceptsHello(helloVersion, securityPrefs.getString(ENCRYPTED_KEY_PREF, null), keyFingerprint)) {
+                        Log.w(TAG, "BLE Auth Failed! Plain Bluetooth refused for a pairing that used encryption.")
+                        rejectAuth(device)
+                        return@launch
+                    }
                     val clientNonce = value.copyOfRange(1, value.size)
                     val serverNonce = ByteArray(nonceBytes).also { java.security.SecureRandom().nextBytes(it) }
-                    pendingChallenges[device.address] = clientNonce to serverNonce
+                    pendingChallenges[device.address] = Challenge(clientNonce, serverNonce, helloVersion)
                     sendNotification(
                         BleConstants.CHAR_AUTH_RESULT,
-                        byteArrayOf(BleConstants.AUTH_HELLO) + serverNonce
+                        byteArrayOf(value[0]) + serverNonce,
+                        device
                     )
                 }
 
                 value.size == 1 + proofBytes && value[0] == BleConstants.AUTH_PROOF -> {
-                    val (clientNonce, serverNonce) = pendingChallenges.remove(device.address) ?: run {
+                    val challenge = pendingChallenges.remove(device.address) ?: run {
                         rejectAuth(device)
                         return@launch
                     }
-                    val expected = BleTransportBridge.authProof('C', token, clientNonce, serverNonce)
+                    val (clientNonce, serverNonce, version) = challenge
+                    val expected = BleAuthPolicy.proof('C', version, token, clientNonce, serverNonce)
                     if (java.security.MessageDigest.isEqual(expected, value.copyOfRange(1, value.size))) {
-                        val serverProof = BleTransportBridge.authProof('S', token, clientNonce, serverNonce)
-                        onAuthenticated(byteArrayOf(BleConstants.AUTH_SUCCESS) + serverProof)
+                        val serverProof = BleAuthPolicy.proof('S', version, token, clientNonce, serverNonce)
+                        val sessionCipher = if (version >= BleAuthPolicy.ENCRYPTED_VERSION) {
+                            BleCipher(keyBytes, clientNonce, serverNonce)
+                        } else null
+                        onAuthenticated(device, byteArrayOf(BleConstants.AUTH_SUCCESS) + serverProof, sessionCipher)
+                        if (sessionCipher != null) {
+                            securityPrefs.edit().putString(ENCRYPTED_KEY_PREF, keyFingerprint).apply()
+                        }
                     } else {
                         Log.w(TAG, "BLE Auth Failed! Proof mismatch.")
                         rejectAuth(device)
@@ -533,12 +603,18 @@ class BleGattServer(private val context: Context) {
         }
     }
 
-    private suspend fun onAuthenticated(result: ByteArray) {
+    private suspend fun onAuthenticated(device: BluetoothDevice, result: ByteArray, sessionCipher: BleCipher?) {
         Log.i(TAG, "BLE Auth Success!")
+        synchronized(sendLock) {
+            frameBuffers.clear()
+            cipher = null
+            authenticatedDevice = device
+            sendNotification(BleConstants.CHAR_AUTH_RESULT, result, device)
+            cipher = sessionCipher
+        }
         isAuthenticated = true
         authenticatedFlag.set(true)
         _connectionState.value = BleConnectionState.AUTHENTICATED
-        sendNotification(BleConstants.CHAR_AUTH_RESULT, result)
         BleTransportBridge.sendDeviceName()
         com.sameerasw.airsync.AirSyncApp.getContext()?.let {
             com.sameerasw.airsync.utils.LockStateMonitor.publish(it, force = true)
@@ -621,34 +697,51 @@ class BleGattServer(private val context: Context) {
     /**
      * Send a notification to all connected devices (with chunking)
      */
-    fun sendNotification(characteristicUuid: UUID, data: ByteArray) {
+    fun sendNotification(characteristicUuid: UUID, data: ByteArray, target: BluetoothDevice? = null) {
         if (connectedDevices.isEmpty()) return
-
-        // Characteristic level queue to ensure order
-        val queue = characteristicQueues.getOrPut(characteristicUuid) { ConcurrentLinkedQueue() }
-        queue.add(data)
-
-        if (isSending[characteristicUuid] != true) {
-            processNextInQueue(characteristicUuid)
+        synchronized(sendLock) {
+            val device = target ?: authenticatedDevice ?: return
+            val sessionCipher = cipher
+            if (sessionCipher != null && characteristicUuid != BleConstants.CHAR_AUTH_RESULT) {
+                enqueue(characteristicUuid, device, sealedChunks(sessionCipher, data, characteristicUuid))
+            } else {
+                enqueue(characteristicUuid, device, listOf(data))
+            }
         }
     }
 
     fun sendChunkedNotification(characteristicUuid: UUID, payload: String) {
         if (connectedDevices.isEmpty()) return
+        synchronized(sendLock) {
+            val device = authenticatedDevice ?: return
+            val sessionCipher = cipher
+            if (sessionCipher != null) {
+                val text = if (characteristicUuid == BleConstants.CHAR_NOTIFICATION_DATA) {
+                    BleCipher.truncateUtf8(payload, MAX_NOTIFICATION_BYTES - BleCipher.OVERHEAD)
+                } else payload
+                enqueue(characteristicUuid, device, sealedChunks(sessionCipher, text.toByteArray(Charsets.UTF_8), characteristicUuid))
+                return
+            }
 
-        // Truncate notification text to conserve BLE bandwidth
-        val truncatedPayload = if (characteristicUuid == BleConstants.CHAR_NOTIFICATION_DATA) {
-            payload.take(500)
-        } else payload
+            // Truncate notification text to conserve BLE bandwidth
+            val truncatedPayload = if (characteristicUuid == BleConstants.CHAR_NOTIFICATION_DATA) {
+                payload.take(500)
+            } else payload
 
-        val mtu = negotiatedMtu
-        val chunks = BleChunkUtil.splitIntoChunks(truncatedPayload, mtu)
+            val mtu = negotiatedMtu
+            enqueue(characteristicUuid, device, BleChunkUtil.splitIntoChunks(truncatedPayload, mtu))
+        }
+    }
 
-        val queue = characteristicQueues.getOrPut(characteristicUuid) { ConcurrentLinkedQueue() }
-        chunks.forEach { queue.add(it) }
+    private fun sealedChunks(sessionCipher: BleCipher, plain: ByteArray, uuid: UUID): List<ByteArray> =
+        BleFrameReassembler.split(sessionCipher.seal(plain, uuid), negotiatedMtu - 3)
 
-        if (isSending[characteristicUuid] != true) {
-            processNextInQueue(characteristicUuid)
+    private fun enqueue(uuid: UUID, device: BluetoothDevice, packets: List<ByteArray>) {
+        val queue = characteristicQueues.getOrPut(uuid) { ConcurrentLinkedQueue() }
+        packets.forEach { queue.add(device to it) }
+
+        if (isSending[uuid] != true) {
+            processNextInQueue(uuid)
         }
     }
 
@@ -663,22 +756,19 @@ class BleGattServer(private val context: Context) {
 
     private fun processNextInQueue(uuid: UUID) {
         val queue = characteristicQueues[uuid] ?: return
-        val data = queue.poll() ?: return
+        val (device, data) = queue.poll() ?: return
 
         isSending[uuid] = true
 
         val characteristic = findCharacteristic(uuid) ?: return
+        if (device !in connectedDevices) return
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-            connectedDevices.forEach { device ->
-                gattServer?.notifyCharacteristicChanged(device, characteristic, false, data)
-            }
+            gattServer?.notifyCharacteristicChanged(device, characteristic, false, data)
         } else {
             @Suppress("DEPRECATION")
             characteristic.value = data
-            connectedDevices.forEach { device ->
-                @Suppress("DEPRECATION")
-                gattServer?.notifyCharacteristicChanged(device, characteristic, false)
-            }
+            @Suppress("DEPRECATION")
+            gattServer?.notifyCharacteristicChanged(device, characteristic, false)
         }
     }
 
@@ -732,6 +822,7 @@ class BleGattServer(private val context: Context) {
         }
         isAuthenticated = false
         authenticatedFlag.set(false)
+        clearSession()
         stopHeartbeat()
         _connectionState.value = if (gattServer != null) BleConnectionState.ADVERTISING else BleConnectionState.DISCONNECTED
         isAdvertisingPaused = false
