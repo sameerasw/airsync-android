@@ -45,6 +45,7 @@ class TimingRecorder(
         bleKey: String? = null,
         size: Int = 0,
         resend: Int = 0,
+        seq: Int? = null,
         offsetMs: Double? = null,
         rttMs: Double? = null,
         wallMs: Long = wallClock(),
@@ -62,6 +63,7 @@ class TimingRecorder(
             pick(transport, TRANSPORTS),
             maxOf(size, 0).toString(),
             maxOf(resend, 0).toString(),
+            seq?.takeIf { it >= 0 }?.toString() ?: "",
             wallMs.toString(),
             monoMs.toString(),
             offsetMs?.let { "%.3f".format(Locale.ROOT, it) } ?: "",
@@ -86,9 +88,9 @@ class TimingRecorder(
     }
 
     companion object {
-        const val HEADER = "run,device,event,envelope_id,ble_key,type,direction,transport,size,resend,wall_ms,mono_ms,offset_ms,rtt_ms"
+        const val HEADER = "run,device,event,envelope_id,ble_key,type,direction,transport,size,resend,seq,wall_ms,mono_ms,offset_ms,rtt_ms"
 
-        val EVENTS = setOf("t0", "post", "t1", "t2", "t3", "t3_written", "ack", "clock")
+        val EVENTS = setOf("gen", "t0", "post", "t1", "t2", "t3", "t3_written", "ack", "clock")
         val TYPES = setOf("notification", "clipboard", "ping")
         val DIRECTIONS = setOf("phone_to_mac", "mac_to_phone")
         val TRANSPORTS = setOf("wifi", "ble")

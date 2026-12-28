@@ -18,6 +18,7 @@ import androidx.core.app.NotificationCompat
 import com.sameerasw.airsync.MainActivity
 import com.sameerasw.airsync.R
 import com.sameerasw.airsync.utils.WebSocketMessageHandler
+import com.sameerasw.airsync.utils.JsonUtil
 
 class MacMediaPlayerService : Service() {
     companion object {
@@ -460,7 +461,7 @@ class MacMediaPlayerService : Service() {
                 return
             }
 
-            val controlJson = """{"type":"macMediaControl","data":{"action":"${com.sameerasw.airsync.utils.JsonUtil.escape(action)}"}}"""
+            val controlJson = """{"type":"macMediaControl","data":{"action":"${JsonUtil.escape(action)}"}}"""
             com.sameerasw.airsync.utils.WebSocketUtil.sendMessage(controlJson)
             Log.d(TAG, "Sent Mac media control: $action")
         } catch (e: Exception) {

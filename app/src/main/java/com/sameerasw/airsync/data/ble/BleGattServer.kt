@@ -34,6 +34,9 @@ import kotlinx.coroutines.runBlocking
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
 import com.sameerasw.airsync.utils.TimingLog
+import android.bluetooth.BluetoothStatusCodes
+import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
 
 @SuppressLint("MissingPermission")
 class BleGattServer(private val context: Context) {
@@ -42,6 +45,7 @@ class BleGattServer(private val context: Context) {
         private const val ENCRYPTED_KEY_PREF = "encryptedKeyFingerprint"
         private const val MAX_NOTIFICATION_BYTES = 500
         private const val SERVICE_REFRESH_DELAY_MS = 500L
+        private const val CLOCK_PREFIX = "clock|"
         private val authenticatedFlag = java.util.concurrent.atomic.AtomicBoolean(false)
         fun isAnyAuthenticated(): Boolean = authenticatedFlag.get()
     }
@@ -73,7 +77,7 @@ class BleGattServer(private val context: Context) {
     @Volatile private var authenticatedDevice: BluetoothDevice? = null
     @Volatile private var cipher: BleCipher? = null
     val isEncrypted: Boolean get() = cipher != null
-    private val frameBuffers = java.util.concurrent.ConcurrentHashMap<UUID, BleFrameReassembler>()
+    private val frameBuffers = ConcurrentHashMap<UUID, BleFrameReassembler>()
     @Volatile private var lastInboundAt = 0L
     @Volatile private var generation = 0
     private var servicesReady = false
@@ -458,6 +462,7 @@ class BleGattServer(private val context: Context) {
                 Log.w(TAG, "Dropping BLE frame on $uuid: failed to open")
                 return
             }
+            val receivedAt = System.currentTimeMillis()
             val bleKey = "${sessionCipher.traceLabel}:${BleCipher.seqOf(frame)}"
             if (uuid == BleConstants.CHAR_CLIPBOARD_DATA_WRITE) {
                 TimingLog.event("t2", "clipboard", "mac_to_phone", "ble", bleKey = bleKey, size = plain.size)
@@ -466,7 +471,7 @@ class BleGattServer(private val context: Context) {
             when (uuid) {
                 BleConstants.CHAR_MAC_BATTERY -> handleMacBattery(plain)
                 BleConstants.CHAR_NOTIFICATION_ACTION -> handleNotificationAction(plain)
-                BleConstants.CHAR_MEDIA_CONTROL -> handleMediaControl(plain)
+                BleConstants.CHAR_MEDIA_CONTROL -> if (text.startsWith(CLOCK_PREFIX)) answerClock(text, receivedAt) else handleMediaControl(plain)
                 BleConstants.CHAR_MAC_MEDIA_STATE -> handleMacMediaState(text)
                 BleConstants.CHAR_CLIPBOARD_DATA_WRITE -> {
                     ClipboardSyncManager.handleClipboardUpdate(context, text)
@@ -543,7 +548,7 @@ class BleGattServer(private val context: Context) {
 
     private data class Challenge(val clientNonce: ByteArray, val serverNonce: ByteArray, val version: Int)
 
-    private val pendingChallenges = java.util.concurrent.ConcurrentHashMap<String, Challenge>()
+    private val pendingChallenges = ConcurrentHashMap<String, Challenge>()
 
     private fun rejectAuth(device: BluetoothDevice) {
         pendingChallenges.remove(device.address)
@@ -679,7 +684,7 @@ class BleGattServer(private val context: Context) {
             }
             val token = BleTransportBridge.deriveAuthToken(storedKey)
             val keyBytes = try {
-                java.util.Base64.getDecoder().decode(storedKey)
+                Base64.getDecoder().decode(storedKey)
             } catch (_: IllegalArgumentException) {
                 rejectAuth(device)
                 return@launch
@@ -879,6 +884,11 @@ class BleGattServer(private val context: Context) {
         return true
     }
 
+    private fun answerClock(text: String, receivedAt: Long) {
+        val t1 = text.removePrefix(CLOCK_PREFIX).toLongOrNull() ?: return
+        sendChunkedNotification(BleConstants.CHAR_MAC_CONTROL, "$CLOCK_PREFIX$t1|$receivedAt|${System.currentTimeMillis()}")
+    }
+
     private fun traceType(uuid: UUID): String? = when (uuid) {
         BleConstants.CHAR_NOTIFICATION_DATA -> "notification"
         BleConstants.CHAR_CLIPBOARD_DATA_NOTIFY, BleConstants.CHAR_CLIPBOARD_DATA_WRITE -> "clipboard"
@@ -919,7 +929,7 @@ class BleGattServer(private val context: Context) {
             val accepted = try {
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
                     gattServer?.notifyCharacteristicChanged(device, characteristic, false, data) ==
-                            android.bluetooth.BluetoothStatusCodes.SUCCESS
+                            BluetoothStatusCodes.SUCCESS
                 } else {
                     @Suppress("DEPRECATION")
                     characteristic.value = data

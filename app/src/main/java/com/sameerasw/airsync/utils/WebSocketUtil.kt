@@ -23,6 +23,9 @@ import okhttp3.WebSocketListener
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.security.MessageDigest
+import java.util.UUID
+import javax.crypto.SecretKey
 
 /**
  * Singleton utility for managing the WebSocket connection to the AirSync Mac server.
@@ -759,7 +762,7 @@ object WebSocketUtil {
         } catch (_: Exception) {
             return null
         }
-        val id = java.util.UUID.randomUUID().toString()
+        val id = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
         val payload = MessageEnvelope.stamp(message, id = id, ts = now)
         if (TimingLog.enabled) {
@@ -806,8 +809,8 @@ object WebSocketUtil {
         return socket.send(sealed)
     }
 
-    private fun fingerprint(key: javax.crypto.SecretKey): String =
-        java.security.MessageDigest.getInstance("SHA-256").digest(key.encoded)
+    private fun fingerprint(key: SecretKey): String =
+        MessageDigest.getInstance("SHA-256").digest(key.encoded)
             .joinToString("") { "%02x".format(it) }
 
     fun noteIncomingClipboard() {

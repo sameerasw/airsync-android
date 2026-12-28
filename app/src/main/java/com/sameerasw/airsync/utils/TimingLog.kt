@@ -39,7 +39,7 @@ object TimingLog {
     val enabled: Boolean get() = recorder.enabled
 
     @Synchronized
-    fun start(context: Context) {
+    fun start(context: Context, label: String? = null) {
         if (recorder.enabled) return
         val started = Instant.now()
         val stamp = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'").withZone(ZoneOffset.UTC).format(started)
@@ -61,7 +61,7 @@ object TimingLog {
             }
         }
         file = target
-        recorder.start("run-$stamp")
+        recorder.start(label?.let { "$it-$stamp" } ?: "run-$stamp")
         flushTask = executor.scheduleWithFixedDelay({ flush() }, FLUSH_MS, FLUSH_MS, TimeUnit.MILLISECONDS)
         _enabled.value = true
     }
@@ -89,17 +89,22 @@ object TimingLog {
         executor.execute { File(context.filesDir, DIR).listFiles()?.forEach { it.delete() } }
     }
 
-    fun notificationPosted(notificationId: String, postTime: Long, calledAt: Long, calledAtMono: Long) {
+    fun notificationPosted(notificationId: String, postTime: Long, calledAt: Long, calledAtMono: Long, seq: Int = -1) {
         if (!recorder.enabled) return
-        val now = longArrayOf(calledAt, calledAtMono, postTime)
+        val now = longArrayOf(calledAt, calledAtMono, postTime, seq.toLong())
         synchronized(pendingNotifications) { pendingNotifications[notificationId] = now }
     }
 
-    fun clipboardCaptured() {
+    fun clipboardCaptured(seq: Int = -1) {
         if (!recorder.enabled) return
         synchronized(pendingNotifications) {
-            pendingClipboard = longArrayOf(System.currentTimeMillis(), SystemClock.elapsedRealtime())
+            pendingClipboard = longArrayOf(System.currentTimeMillis(), SystemClock.elapsedRealtime(), -1, seq.toLong())
         }
+    }
+
+    fun generated(type: String, seq: Int, size: Int) {
+        if (!recorder.enabled) return
+        recorder.record("gen", type, "phone_to_mac", "", size = size, seq = seq)
     }
 
     fun bind(type: String, envelopeId: String, size: Int, notificationId: String? = null) {
@@ -108,9 +113,10 @@ object TimingLog {
             if (type == "notification") notificationId?.let { pendingNotifications.remove(it) }
             else pendingClipboard.also { pendingClipboard = null }
         } ?: return
-        recorder.record("t0", type, "phone_to_mac", "", envelopeId = envelopeId, size = size, wallMs = start[0], monoMs = start[1])
-        if (start.size > 2) {
-            recorder.record("post", type, "phone_to_mac", "", envelopeId = envelopeId, size = size, wallMs = start[2], monoMs = start[1])
+        val seq = start[3].toInt()
+        recorder.record("t0", type, "phone_to_mac", "", envelopeId = envelopeId, size = size, seq = seq, wallMs = start[0], monoMs = start[1])
+        if (start[2] >= 0) {
+            recorder.record("post", type, "phone_to_mac", "", envelopeId = envelopeId, size = size, seq = seq, wallMs = start[2], monoMs = start[1])
         }
     }
 

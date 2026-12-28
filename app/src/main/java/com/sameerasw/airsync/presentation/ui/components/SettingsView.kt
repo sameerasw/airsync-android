@@ -74,6 +74,9 @@ import kotlinx.coroutines.launch
 import android.content.Intent
 import androidx.core.content.FileProvider
 import com.sameerasw.airsync.utils.TimingLog
+import com.sameerasw.airsync.data.ble.BleGattServer
+import com.sameerasw.airsync.utils.TestSender
+import com.sameerasw.airsync.utils.WebSocketUtil
 
 /**
  * SettingsView component that displays all settings cards in a scrollable column.
@@ -115,6 +118,7 @@ fun SettingsView(
     onRippleToggleEnabledWithPosition: ((Offset) -> Unit)? = null
 ) {
     val timingLogsEnabled by TimingLog.enabledState.collectAsState()
+    val testProgress by TestSender.progress.collectAsState()
     val haptics = LocalHapticFeedback.current
     var showAppSelectionSheet by remember { mutableStateOf(false) }
     var showMediaAppSelectionSheet by remember { mutableStateOf(false) }
@@ -452,8 +456,27 @@ fun SettingsView(
                         },
                         timingLogsEnabled = timingLogsEnabled,
                         onToggleTimingLogs = { enabled ->
-                            if (enabled) TimingLog.start(context) else TimingLog.stop()
+                            if (enabled) {
+                                TimingLog.start(context)
+                            } else {
+                                TestSender.stop()
+                                TimingLog.stop()
+                            }
                         },
+                        testProgress = testProgress,
+                        transportLabel = stringResource(
+                            when {
+                                WebSocketUtil.isWifiConnected() -> R.string.timing_test_transport_wifi
+                                BleGattServer.isAnyAuthenticated() -> R.string.timing_test_transport_ble
+                                else -> R.string.timing_test_transport_none
+                            }
+                        ),
+                        onStartTest = { plan ->
+                            if (!TestSender.start(context, plan)) {
+                                Toast.makeText(context, context.getString(R.string.timing_test_failed), Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        onStopTest = { TestSender.stop() },
                         onShareTimingLogs = { shareTimingLogs(context) },
                         onClearTimingLogs = {
                             TimingLog.clear(context)

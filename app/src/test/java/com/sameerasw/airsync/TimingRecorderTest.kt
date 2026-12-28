@@ -26,10 +26,10 @@ class TimingRecorderTest {
         val recorder = recorder().apply { start("bench 1") }
         recorder.record("t1", "notification", "phone_to_mac", "wifi", envelopeId = envelope, size = 120, resend = 1)
         assertEquals(
-            listOf("bench_1,phone,t1,$envelope,,notification,phone_to_mac,wifi,120,1,1000,50,,"),
+            listOf("bench_1,phone,t1,$envelope,,notification,phone_to_mac,wifi,120,1,,1000,50,,"),
             recorder.drain()
         )
-        assertEquals(14, TimingRecorder.HEADER.split(",").size)
+        assertEquals(15, TimingRecorder.HEADER.split(",").size)
     }
 
     @Test

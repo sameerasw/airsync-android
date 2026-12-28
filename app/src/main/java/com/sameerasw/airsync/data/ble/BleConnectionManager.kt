@@ -13,6 +13,14 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
+import android.bluetooth.BluetoothAdapter
+import android.content.BroadcastReceiver
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
+import com.sameerasw.airsync.utils.MacDeviceStatusManager
+import com.sameerasw.airsync.widget.AirSyncWidgetProvider
+import java.util.UUID
 
 class BleConnectionManager(private val context: Context) {
     companion object {
@@ -27,7 +35,7 @@ class BleConnectionManager(private val context: Context) {
     private var lastRegularConnection = false
     private var lastManuallyDisconnected = false
     private var lastPaused = false
-    private var adapterReceiver: android.content.BroadcastReceiver? = null
+    private var adapterReceiver: BroadcastReceiver? = null
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val _serverFlow = kotlinx.coroutines.flow.MutableStateFlow<BleGattServer?>(null)
@@ -51,11 +59,11 @@ class BleConnectionManager(private val context: Context) {
             connectionState.collect { state ->
                 val authenticated = state == BleGattServer.BleConnectionState.AUTHENTICATED
                 try {
-                    com.sameerasw.airsync.widget.AirSyncWidgetProvider.updateAllWidgets(context)
+                    AirSyncWidgetProvider.updateAllWidgets(context)
                 } catch (_: Exception) {
                 }
                 if (wasAuthenticated && !authenticated && !WebSocketUtil.isWifiConnected()) {
-                    com.sameerasw.airsync.utils.MacDeviceStatusManager.cleanup(context)
+                    MacDeviceStatusManager.cleanup(context)
                 }
                 wasAuthenticated = authenticated
             }
@@ -108,13 +116,13 @@ class BleConnectionManager(private val context: Context) {
 
     private fun registerAdapterReceiver() {
         if (adapterReceiver != null) return
-        val receiver = object : android.content.BroadcastReceiver() {
-            override fun onReceive(ctx: Context, intent: android.content.Intent) {
-                when (intent.getIntExtra(android.bluetooth.BluetoothAdapter.EXTRA_STATE, -1)) {
-                    android.bluetooth.BluetoothAdapter.STATE_TURNING_OFF,
-                    android.bluetooth.BluetoothAdapter.STATE_OFF -> bleServer?.onAdapterOff()
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context, intent: Intent) {
+                when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1)) {
+                    BluetoothAdapter.STATE_TURNING_OFF,
+                    BluetoothAdapter.STATE_OFF -> bleServer?.onAdapterOff()
 
-                    android.bluetooth.BluetoothAdapter.STATE_ON -> updateBleState(
+                    BluetoothAdapter.STATE_ON -> updateBleState(
                         regularConnectionActive = lastRegularConnection,
                         manuallyDisconnected = lastManuallyDisconnected,
                         isPaused = lastPaused
@@ -122,11 +130,11 @@ class BleConnectionManager(private val context: Context) {
                 }
             }
         }
-        androidx.core.content.ContextCompat.registerReceiver(
+        ContextCompat.registerReceiver(
             context,
             receiver,
-            android.content.IntentFilter(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED),
-            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+            IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
+            ContextCompat.RECEIVER_NOT_EXPORTED
         )
         adapterReceiver = receiver
     }
@@ -146,10 +154,10 @@ class BleConnectionManager(private val context: Context) {
     val isAuthenticated: Boolean
         get() = bleServer?.isAuthenticated ?: false
 
-    fun sendChunkedNotification(characteristicUuid: java.util.UUID, payload: String, traceId: String? = null): Boolean =
+    fun sendChunkedNotification(characteristicUuid: UUID, payload: String, traceId: String? = null): Boolean =
         bleServer?.sendChunkedNotification(characteristicUuid, payload, traceId) == true
 
-    fun sendNotification(characteristicUuid: java.util.UUID, data: ByteArray): Boolean =
+    fun sendNotification(characteristicUuid: UUID, data: ByteArray): Boolean =
         bleServer?.sendNotification(characteristicUuid, data) == true
 
     fun disconnectAllConnectedDevices() {

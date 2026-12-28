@@ -29,6 +29,7 @@ import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
 import java.util.LinkedList
 import android.os.SystemClock
+import com.sameerasw.airsync.utils.TestSender
 import com.sameerasw.airsync.utils.TimingLog
 
 class MediaNotificationListener : NotificationListenerService() {
@@ -661,10 +662,11 @@ class MediaNotificationListener : NotificationListenerService() {
     private fun processNotificationForSync(sbn: StatusBarNotification, existing: Boolean = false) {
         val calledAt = System.currentTimeMillis()
         val calledAtMono = SystemClock.elapsedRealtime()
+        val testSeq = if (sbn.packageName == packageName) TestSender.seqOf(sbn.notification.channelId, sbn.notification.extras) else null
         serviceScope.launch {
             try {
                 // Skip notifications from AirSync itself to prevent feedback loops
-                if (sbn.packageName == packageName) {
+                if (sbn.packageName == packageName && testSeq == null) {
                     return@launch
                 }
 
@@ -721,7 +723,7 @@ class MediaNotificationListener : NotificationListenerService() {
                     )
 
                     // Save the app to our list if it's new (auto-enable new apps)
-                    if (appSettings == null) {
+                    if (appSettings == null && testSeq == null) {
                         Log.d(TAG, "New app detected: ${sbn.packageName}, adding to preferences")
                         saveNewAppToPreferences(sbn.packageName, appName)
                     }
@@ -744,7 +746,7 @@ class MediaNotificationListener : NotificationListenerService() {
 
                     // Store notification for potential dismissal or actions
                     NotificationDismissalUtil.storeNotification(notificationId, sbn)
-                    TimingLog.notificationPosted(notificationId, sbn.postTime, calledAt, calledAtMono)
+                    TimingLog.notificationPosted(notificationId, sbn.postTime, calledAt, calledAtMono, testSeq ?: -1)
 
                     // Extract actions: button or reply
                     val actions = mutableListOf<Pair<String, String>>()

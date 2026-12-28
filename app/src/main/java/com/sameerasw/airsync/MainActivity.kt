@@ -47,6 +47,7 @@ import com.sameerasw.airsync.crash.CrashReportActivity
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import java.net.URLDecoder
+import com.sameerasw.airsync.utils.PairingLink
 
 object AdbDiscoveryHolder {
     private var discovery: AdbMdnsDiscovery? = null
@@ -354,7 +355,7 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val pairing = com.sameerasw.airsync.utils.PairingLink.parse(intent?.data?.toString())
+        val pairing = PairingLink.parse(intent?.data?.toString())
         val ip = pairing?.ip
         val port = pairing?.port?.toString()
         val pcName = pairing?.name

@@ -7,6 +7,7 @@ import javax.crypto.Cipher
 import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
+import java.io.ByteArrayOutputStream
 
 class BleCipher(pairingKey: ByteArray, macNonce: ByteArray, phoneNonce: ByteArray, isPhone: Boolean = true) {
 
@@ -127,7 +128,7 @@ class BleFrameReassembler {
         }
         chunks[index] = packet.copyOfRange(BleConstants.CHUNK_HEADER_SIZE, packet.size)
         if (chunks.size != total) return null
-        val out = java.io.ByteArrayOutputStream()
+        val out = ByteArrayOutputStream()
         for (i in 0 until total) out.write(chunks.getValue(i))
         clear()
         return out.toByteArray()

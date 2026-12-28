@@ -137,6 +137,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.URLDecoder
+import com.sameerasw.airsync.utils.PairingLink
 
 @OptIn(
     ExperimentalMaterial3Api::class,
@@ -472,7 +473,7 @@ fun AirSyncMainScreen(
         if (result.resultCode == android.app.Activity.RESULT_OK) {
             val qrCode = result.data?.getStringExtra("QR_CODE")
             if (!qrCode.isNullOrEmpty()) {
-                val pairing = com.sameerasw.airsync.utils.PairingLink.parse(qrCode)
+                val pairing = PairingLink.parse(qrCode)
                 if (pairing != null) {
                     viewModel.updateIpAddress(pairing.ip)
                     viewModel.updatePort(pairing.port.toString())

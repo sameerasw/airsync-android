@@ -1,6 +1,7 @@
 package com.sameerasw.airsync.utils
 
 import org.json.JSONObject
+import com.sameerasw.airsync.data.ble.BleConstants
 
 object JsonUtil {
 
@@ -68,7 +69,7 @@ object JsonUtil {
             ""
         }
         val bleTokenJson = if (bleAuthToken != null) {
-            ""","bleAuthToken":"${escape(bleAuthToken)}","bleAuthVersion":${com.sameerasw.airsync.data.ble.BleConstants.AUTH_VERSION}"""
+            ""","bleAuthToken":"${escape(bleAuthToken)}","bleAuthVersion":${BleConstants.AUTH_VERSION}"""
         } else {
             ""
         }
