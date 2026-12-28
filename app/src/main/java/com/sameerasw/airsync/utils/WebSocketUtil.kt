@@ -582,9 +582,10 @@ object WebSocketUtil {
         // Allow sending as soon as the socket is open (even before handshake completes)
         if (isSocketOpen.get() && webSocket != null) {
             Log.d(TAG, "Sending message via WebSocket: ${if (sensitive) "[sensitive]" else message}")
+            val stamped = MessageEnvelope.stamp(message)
             val messageToSend = currentSymmetricKey?.let { key ->
-                CryptoUtil.encryptMessage(message, key)
-            } ?: message
+                CryptoUtil.encryptMessage(stamped, key)
+            } ?: stamped
 
             return webSocket!!.send(messageToSend)
         } else {
