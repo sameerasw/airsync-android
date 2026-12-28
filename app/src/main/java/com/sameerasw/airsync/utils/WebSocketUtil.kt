@@ -250,6 +250,50 @@ object WebSocketUtil {
                             .build()
 
                         val listener = object : WebSocketListener() {
+                            private var auth: SocketAuth? = null
+
+                            private fun failHandshake(webSocket: WebSocket, code: Int, reason: String) {
+                                updateConnectedStatus(false)
+                                isConnecting.set(false)
+                                try {
+                                    webSocket.close(code, reason)
+                                } catch (_: Exception) {
+                                }
+                                if (manualAttempt) {
+                                    CoroutineScope(Dispatchers.IO).launch {
+                                        try {
+                                            val ds =
+                                                com.sameerasw.airsync.data.local.DataStoreManager(
+                                                    context
+                                                )
+                                            ds.setUserManuallyDisconnected(true)
+                                        } catch (_: Exception) {
+                                        }
+                                    }
+                                }
+                                onConnectionStatusChanged?.invoke(false)
+                                notifyConnectionStatusListeners(false)
+                                onHandshakeTimeout?.invoke()
+                                try {
+                                    AirSyncWidgetProvider.updateAllWidgets(context)
+                                } catch (_: Exception) {
+                                }
+                            }
+
+                            private fun handleAuthMessage(webSocket: WebSocket, json: JSONObject) {
+                                if (json.optString("type") != "authChallenge") return
+                                val data = json.optJSONObject("data")
+                                val response = auth?.onChallenge(
+                                    data?.optString("serverNonce"),
+                                    data?.optString("proof")
+                                )
+                                if (response == null || !sendSealed(webSocket, response)) {
+                                    Log.w(TAG, "Mac failed authentication")
+                                    handshakeTimeoutJob?.cancel()
+                                    failHandshake(webSocket, 4003, "Authentication failed")
+                                }
+                            }
+
                             override fun onOpen(webSocket: WebSocket, response: Response) {
                                 if (isConnected.get() || !connectionStarted.compareAndSet(
                                         false,
@@ -268,6 +312,9 @@ object WebSocketUtil {
                                 updateConnectedStatus(false)
                                 isConnecting.set(true)
 
+                                auth = currentSymmetricKey?.let { SocketAuth(it) }
+                                auth?.let { sendSealed(webSocket, it.helloJson()) }
+
                                 try {
                                     SyncManager.performInitialSync(context)
                                 } catch (_: Exception) {
@@ -279,29 +326,7 @@ object WebSocketUtil {
                                         delay(HANDSHAKE_TIMEOUT_MS)
                                         if (!handshakeCompleted.get()) {
                                             Log.w(TAG, "Handshake timed out")
-                                            updateConnectedStatus(false)
-                                            isConnecting.set(false)
-                                            try {
-                                                webSocket.close(4001, "Handshake timeout")
-                                            } catch (_: Exception) {
-                                            }
-                                            if (manualAttempt) {
-                                                try {
-                                                    val ds =
-                                                        com.sameerasw.airsync.data.local.DataStoreManager(
-                                                            context
-                                                        )
-                                                    ds.setUserManuallyDisconnected(true)
-                                                } catch (_: Exception) {
-                                                }
-                                            }
-                                            onConnectionStatusChanged?.invoke(false)
-                                            notifyConnectionStatusListeners(false)
-                                            onHandshakeTimeout?.invoke()
-                                            try {
-                                                AirSyncWidgetProvider.updateAllWidgets(context)
-                                            } catch (_: Exception) {
-                                            }
+                                            failHandshake(webSocket, 4001, "Handshake timeout")
                                         }
                                     } catch (_: Exception) {
                                     }
@@ -325,13 +350,32 @@ object WebSocketUtil {
                                     text
                                 }
 
-                                if (!handshakeCompleted.get()) {
-                                    val handshakeOk = try {
-                                        val json = org.json.JSONObject(decryptedMessage)
-                                        json.optString("type") == "macInfo"
+                                if (decryptedMessage.contains("\"auth")) {
+                                    val json = try {
+                                        JSONObject(decryptedMessage)
                                     } catch (_: Exception) {
-                                        false
+                                        null
                                     }
+                                    if (json != null && SocketAuth.isAuthMessage(json.optString("type"))) {
+                                        handleAuthMessage(webSocket, json)
+                                        return
+                                    }
+                                }
+
+                                if (!handshakeCompleted.get()) {
+                                    val macInfo = try {
+                                        JSONObject(decryptedMessage).takeIf { it.optString("type") == "macInfo" }
+                                    } catch (_: Exception) {
+                                        null
+                                    }
+                                    val version = macInfo?.takeIf { it.has("v") }?.optInt("v")
+                                    if (macInfo != null && auth?.acceptsMacInfo(version) == false) {
+                                        Log.w(TAG, "Rejecting macInfo that was not authenticated")
+                                        handshakeTimeoutJob?.cancel()
+                                        failHandshake(webSocket, 4003, "Authentication failed")
+                                        return
+                                    }
+                                    val handshakeOk = macInfo != null
                                     if (handshakeOk) {
                                         handshakeCompleted.set(true)
                                         try {
@@ -599,6 +643,12 @@ object WebSocketUtil {
             Log.w(TAG, "Neither WebSocket nor BLE connected, cannot send message")
             return false
         }
+    }
+
+    private fun sendSealed(socket: WebSocket, message: String): Boolean {
+        val key = currentSymmetricKey ?: return false
+        val sealed = CryptoUtil.encryptMessage(MessageEnvelope.stamp(message), key) ?: return false
+        return socket.send(sealed)
     }
 
     /**
