@@ -21,7 +21,7 @@ object CryptoUtil {
 
     fun decryptMessage(base64Combined: String, key: SecretKey): String? {
         return try {
-            val combined = Base64.decode(base64Combined, Base64.DEFAULT)
+            val combined = java.util.Base64.getDecoder().decode(base64Combined)
 
             if (combined.size < NONCE_SIZE_BYTES) {
                 return null // Invalid message
@@ -54,7 +54,7 @@ object CryptoUtil {
             val ciphertext = cipher.doFinal(message.toByteArray(StandardCharsets.UTF_8))
 
             val combined = nonce + ciphertext
-            Base64.encodeToString(combined, Base64.NO_WRAP)
+            java.util.Base64.getEncoder().encodeToString(combined)
         } catch (e: Exception) {
             e.printStackTrace()
             null
