@@ -16,6 +16,8 @@ object AuthProof {
     private val SERVER_LABEL = "airsync/v2/server".toByteArray(Charsets.US_ASCII)
     private val CLIENT_LABEL = "airsync/v2/client".toByteArray(Charsets.US_ASCII)
 
+    enum class Direction(val label: String) { CLIENT("client"), SERVER("server") }
+
     fun nonce(): ByteArray = ByteArray(NONCE_SIZE).also { SecureRandom().nextBytes(it) }
 
     fun encode(bytes: ByteArray): String = Base64.getEncoder().encodeToString(bytes)
@@ -36,6 +38,11 @@ object AuthProof {
 
     fun clientProof(key: SecretKey, clientNonce: ByteArray, serverNonce: ByteArray): ByteArray =
         hmac(authKey(key), CLIENT_LABEL + clientNonce + serverNonce)
+
+    fun sessionId(direction: Direction, key: SecretKey, clientNonce: ByteArray, serverNonce: ByteArray): String {
+        val label = "airsync/v2/session/${direction.label}".toByteArray(Charsets.US_ASCII)
+        return encode(hmac(authKey(key), label + clientNonce + serverNonce).copyOf(16))
+    }
 
     fun isValidServerProof(
         proof: ByteArray,

@@ -64,6 +64,9 @@ object WebSocketUtil {
     private val recentIds = RecentIds()
     private val outboxLock = Any()
     private val peerVerified = AtomicBoolean(false)
+    @Volatile private var activeAuth: SocketAuth? = null
+    private const val CHALLENGE_WAIT_MS = 1_000L
+    private val TYPE_FIELD = Regex("\"type\"\\s*:\\s*\"([A-Za-z_]{1,40})\"")
     @Volatile private var outboxReady = false
     private val ACK_TYPES = setOf("notification", "notificationUpdate", "clipboardUpdate")
     private val INCOMING_ACK_TYPES = setOf("clipboardUpdate", "notificationAction", "dismissNotification")
@@ -292,16 +295,21 @@ object WebSocketUtil {
                             private fun handleAuthMessage(webSocket: WebSocket, json: JSONObject) {
                                 if (json.optString("type") != "authChallenge") return
                                 val data = json.optJSONObject("data")
-                                val response = auth?.onChallenge(
+                                val socketAuth = auth
+                                val response = socketAuth?.onChallenge(
                                     data?.optString("serverNonce"),
                                     data?.optString("proof")
                                 )
-                                if (response == null || !sendSealed(webSocket, response)) {
+                                if (response == null || !socketAuth.respondAndSequence(MessageEnvelope.stamp(response)) { seal(webSocket, it) }) {
                                     Log.w(TAG, "Mac failed authentication")
                                     handshakeTimeoutJob?.cancel()
                                     failHandshake(webSocket, 4003, "Authentication failed")
                                 } else if (webSocket == WebSocketUtil.webSocket) {
                                     peerVerified.set(true)
+                                    try {
+                                        SyncManager.performInitialSync(context)
+                                    } catch (_: Exception) {
+                                    }
                                 }
                             }
 
@@ -321,11 +329,11 @@ object WebSocketUtil {
                                 }
                                 if (type !in INCOMING_ACK_TYPES || !Outbox.isValidId(id)) return false
                                 if (!recentIds.firstSighting(id)) {
-                                    sendSealed(webSocket, Outbox.ackJson(id))
+                                    writeFrame(webSocket, Outbox.ackJson(id), auth)
                                     return true
                                 }
                                 WebSocketMessageHandler.handleIncomingMessage(context, message)
-                                sendSealed(webSocket, Outbox.ackJson(id))
+                                writeFrame(webSocket, Outbox.ackJson(id), auth)
                                 updateLastSyncTime(context)
                                 onMessageReceived?.invoke(message)
                                 return true
@@ -351,12 +359,26 @@ object WebSocketUtil {
                                 peerVerified.set(false)
                                 outboxReady = false
 
-                                auth = currentSymmetricKey?.let { SocketAuth(it) }
-                                auth?.let { sendSealed(webSocket, it.helloJson()) }
+                                val socketAuth = currentSymmetricKey?.let { SocketAuth(it) }
+                                auth = socketAuth
+                                activeAuth = socketAuth
 
-                                try {
-                                    SyncManager.performInitialSync(context)
-                                } catch (_: Exception) {
+                                if (socketAuth == null) {
+                                    try {
+                                        SyncManager.performInitialSync(context)
+                                    } catch (_: Exception) {
+                                    }
+                                } else {
+                                    socketAuth.writeUnsequenced(MessageEnvelope.stamp(socketAuth.helloJson())) { seal(webSocket, it) }
+                                    CoroutineScope(Dispatchers.IO).launch {
+                                        delay(CHALLENGE_WAIT_MS)
+                                        if (webSocket == WebSocketUtil.webSocket && socketAuth.fallBackToLegacy()) {
+                                            try {
+                                                SyncManager.performInitialSync(context)
+                                            } catch (_: Exception) {
+                                            }
+                                        }
+                                    }
                                 }
 
                                 handshakeTimeoutJob?.cancel()
@@ -389,6 +411,12 @@ object WebSocketUtil {
                                     text
                                 }
 
+                                auth?.accept(decryptedMessage)?.let { reason ->
+                                    val type = TYPE_FIELD.find(decryptedMessage)?.groupValues?.get(1) ?: "unknown"
+                                    Log.w(TAG, "Dropping $type: $reason")
+                                    return
+                                }
+
                                 if (decryptedMessage.contains("\"auth")) {
                                     val json = try {
                                         JSONObject(decryptedMessage)
@@ -417,7 +445,7 @@ object WebSocketUtil {
                                     val handshakeOk = macInfo != null
                                     if (handshakeOk) {
                                         handshakeCompleted.set(true)
-                                        flushOutbox(webSocket)
+                                        flushOutbox(webSocket, auth)
                                         try {
                                             AirSyncWidgetProvider.updateAllWidgets(context)
                                         } catch (_: Exception) {
@@ -669,12 +697,7 @@ object WebSocketUtil {
         // Allow sending as soon as the socket is open (even before handshake completes)
         if (isSocketOpen.get() && webSocket != null) {
             Log.d(TAG, "Sending message via WebSocket: ${if (sensitive) "[sensitive]" else message}")
-            val stamped = MessageEnvelope.stamp(message)
-            val messageToSend = currentSymmetricKey?.let { key ->
-                CryptoUtil.encryptMessage(stamped, key)
-            } ?: stamped
-
-            return webSocket!!.send(messageToSend)
+            return writeFrame(webSocket!!, message, activeAuth)
         } else {
             // Fallback to BLE if authenticated
             val ble = com.sameerasw.airsync.AirSyncApp.getBleConnectionManager()
@@ -692,9 +715,9 @@ object WebSocketUtil {
         synchronized(outboxLock) {
             val socket = webSocket
             if (isSocketOpen.get() && socket != null) {
-                if (!outboxReady) return outbox.add(item, System.currentTimeMillis()) || sendSealedOrPlain(socket, item.payload)
+                if (!outboxReady) return outbox.add(item, System.currentTimeMillis()) || writeFrame(socket, item.payload, activeAuth)
                 Log.d(TAG, "Sending message via WebSocket: ${if (sensitive) "[sensitive]" else message}")
-                val sent = sendSealedOrPlain(socket, item.payload)
+                val sent = writeFrame(socket, item.payload, activeAuth)
                 if (sent && peerVerified.get()) outbox.add(item.copy(written = true), System.currentTimeMillis())
                 return sent
             }
@@ -732,18 +755,23 @@ object WebSocketUtil {
         }
     }
 
-    private fun flushOutbox(socket: WebSocket) {
+    private fun flushOutbox(socket: WebSocket, auth: SocketAuth?) {
         synchronized(outboxLock) {
             val verified = peerVerified.get()
             for (item in outbox.pending(System.currentTimeMillis())) {
-                if (!sendSealedOrPlain(socket, item.payload)) break
+                if (!writeFrame(socket, item.payload, auth)) break
                 if (verified) outbox.markWritten(item.id) else outbox.remove(item.id)
             }
             outboxReady = true
         }
     }
 
-    private fun sendSealedOrPlain(socket: WebSocket, message: String): Boolean {
+    private fun writeFrame(socket: WebSocket, message: String, auth: SocketAuth?): Boolean {
+        val stamped = MessageEnvelope.stamp(message)
+        return auth?.write(stamped) { seal(socket, it) } ?: seal(socket, stamped)
+    }
+
+    private fun seal(socket: WebSocket, message: String): Boolean {
         val key = currentSymmetricKey ?: return socket.send(message)
         val sealed = CryptoUtil.encryptMessage(message, key) ?: return false
         return socket.send(sealed)
@@ -755,12 +783,6 @@ object WebSocketUtil {
 
     fun noteIncomingClipboard() {
         outbox.noteIncomingClipboard(System.currentTimeMillis())
-    }
-
-    private fun sendSealed(socket: WebSocket, message: String): Boolean {
-        val key = currentSymmetricKey ?: return false
-        val sealed = CryptoUtil.encryptMessage(MessageEnvelope.stamp(message), key) ?: return false
-        return socket.send(sealed)
     }
 
     /**
@@ -902,6 +924,7 @@ object WebSocketUtil {
             outbox.clear()
         }
         peerVerified.set(false)
+        activeAuth = null
         outboxReady = false
 
         updateConnectedStatus(false)

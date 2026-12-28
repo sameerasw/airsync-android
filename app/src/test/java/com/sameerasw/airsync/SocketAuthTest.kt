@@ -44,6 +44,8 @@ class SocketAuthTest {
         assertNotNull(response)
         assertEquals("authResponse", JsonParser.parseString(response).asJsonObject.get("type").asString)
         assertEquals(clientProof, proofOf(response!!))
+        assertFalse(auth.serverVerified)
+        assertTrue(auth.respondAndSequence(response) { true })
         assertTrue(auth.serverVerified)
         assertTrue(auth.acceptsMacInfo(2))
     }

@@ -27,4 +27,19 @@ object MessageEnvelope {
             append(json, start + 1, json.length)
         }
     }
+
+    fun sequence(json: String, sid: String, seq: Long): String {
+        val start = json.indexOfFirst { !it.isWhitespace() }
+        val end = json.indexOfLast { !it.isWhitespace() }
+        if (start < 0 || json[start] != '{' || json[end] != '}') return json
+
+        val isEmpty = (start + 1..end).first { !json[it].isWhitespace() } == end
+        val header = """"sid":"$sid","seq":$seq"""
+        return buildString(json.length + header.length + 1) {
+            append('{')
+            append(header)
+            if (!isEmpty) append(',')
+            append(json, start + 1, json.length)
+        }
+    }
 }
