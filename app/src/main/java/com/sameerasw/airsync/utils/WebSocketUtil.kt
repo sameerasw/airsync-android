@@ -784,7 +784,12 @@ object WebSocketUtil {
         }
     }
 
-    private fun traceType(kind: Outbox.Kind): String = if (kind == Outbox.Kind.CLIPBOARD) "clipboard" else "notification"
+    private fun traceType(kind: Outbox.Kind): String = when (kind) {
+        Outbox.Kind.NOTIFICATION -> "notification"
+        Outbox.Kind.DISMISSAL -> "dismissal"
+        Outbox.Kind.CLIPBOARD -> "clipboard"
+        Outbox.Kind.ACTION -> "other"
+    }
 
     private fun flushOutbox(socket: WebSocket, auth: SocketAuth?) {
         synchronized(outboxLock) {

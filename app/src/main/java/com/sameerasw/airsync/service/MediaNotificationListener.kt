@@ -541,6 +541,8 @@ class MediaNotificationListener : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        val calledAt = System.currentTimeMillis()
+        val calledAtMono = SystemClock.elapsedRealtime()
         super.onNotificationPosted(sbn)
         if (!WebSocketUtil.isConnected()) {
             return
@@ -572,27 +574,11 @@ class MediaNotificationListener : NotificationListenerService() {
             }
 
             // Always process notification for sync (non-media notifications)
-            processNotificationForSync(notification)
+            processNotificationForSync(notification, calledAt = calledAt, calledAtMono = calledAtMono)
         }
     }
 
-    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
-        super.onNotificationRemoved(sbn)
-        if (!WebSocketUtil.isConnected()) {
-            return
-        }
-        if (sbn != null) handleNotificationRemoval(sbn)
-    }
-
-    // API level variants call the same handler to ensure we catch swipe-away removals
-    override fun onNotificationRemoved(sbn: StatusBarNotification, rankingMap: RankingMap) {
-        super.onNotificationRemoved(sbn, rankingMap)
-        if (!WebSocketUtil.isConnected()) {
-            return
-        }
-        handleNotificationRemoval(sbn)
-    }
-
+    // The framework calls this overload and its default forwards to the shorter ones, so handle removals here only.
     override fun onNotificationRemoved(
         sbn: StatusBarNotification,
         rankingMap: RankingMap,
@@ -659,9 +645,12 @@ class MediaNotificationListener : NotificationListenerService() {
         }
     }
 
-    private fun processNotificationForSync(sbn: StatusBarNotification, existing: Boolean = false) {
-        val calledAt = System.currentTimeMillis()
-        val calledAtMono = SystemClock.elapsedRealtime()
+    private fun processNotificationForSync(
+        sbn: StatusBarNotification,
+        existing: Boolean = false,
+        calledAt: Long = System.currentTimeMillis(),
+        calledAtMono: Long = SystemClock.elapsedRealtime()
+    ) {
         val testSeq = if (sbn.packageName == packageName) TestSender.seqOf(sbn.notification.channelId, sbn.notification.extras) else null
         serviceScope.launch {
             try {

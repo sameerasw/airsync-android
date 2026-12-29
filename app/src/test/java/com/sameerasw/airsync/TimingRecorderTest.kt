@@ -66,7 +66,7 @@ class TimingRecorderTest {
     fun labelsAreSanitised() {
         assertEquals("run_1_x", TimingRecorder.sanitizeLabel("run 1/x"))
         assertEquals("run", TimingRecorder.sanitizeLabel(""))
-        assertEquals(40, TimingRecorder.sanitizeLabel("a".repeat(100)).length)
+        assertEquals(64, TimingRecorder.sanitizeLabel("a".repeat(100)).length)
     }
 
     @Test

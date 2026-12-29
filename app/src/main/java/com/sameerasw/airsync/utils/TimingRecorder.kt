@@ -91,7 +91,7 @@ class TimingRecorder(
         const val HEADER = "run,device,event,envelope_id,ble_key,type,direction,transport,size,resend,seq,wall_ms,mono_ms,offset_ms,rtt_ms"
 
         val EVENTS = setOf("gen", "t0", "post", "t1", "t2", "t3", "t3_written", "ack", "clock")
-        val TYPES = setOf("notification", "clipboard", "ping")
+        val TYPES = setOf("notification", "dismissal", "clipboard", "ping")
         val DIRECTIONS = setOf("phone_to_mac", "mac_to_phone")
         val TRANSPORTS = setOf("wifi", "ble")
 
@@ -102,7 +102,7 @@ class TimingRecorder(
         fun escape(value: String): String =
             if (value.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + value.replace("\"", "\"\"") + "\"" else value
 
-        fun sanitizeLabel(label: String): String = label.replace(LABEL_CHARS, "_").take(40).ifEmpty { "run" }
+        fun sanitizeLabel(label: String): String = label.replace(LABEL_CHARS, "_").take(64).ifEmpty { "run" }
 
         private fun pick(value: String, allowed: Set<String>): String = when {
             value.isEmpty() -> ""
