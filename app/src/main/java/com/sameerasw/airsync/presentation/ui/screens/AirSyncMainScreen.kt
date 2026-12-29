@@ -308,7 +308,10 @@ fun AirSyncMainScreen(
         deviceId: String? = null,
         ipAddress: String = uiState.ipAddress,
         port: String = uiState.port,
-        symmetricKey: String? = uiState.symmetricKey
+        symmetricKey: String? = uiState.symmetricKey,
+        // The Mac this call targets, when the caller knows it; only then is the record saved here
+        macName: String? = null,
+        macIsPlus: Boolean? = null
     ) {
         // Check if critical permissions are missing
         val criticalPermissions =
@@ -377,8 +380,19 @@ fun AirSyncMainScreen(
                 viewModel.setConnectionStatus(isConnected = connected, isConnecting = false)
                 if (connected) {
                     viewModel.setResponse("Connected successfully!")
-                    val plusStatus = uiState.lastConnectedDevice?.isPlus ?: isPlus
-                    viewModel.saveLastConnectedDevice(pcName, plusStatus, symmetricKey)
+                    // Without a known name a record saved here could put one Mac's name on another
+                    // Mac's address and key. The Mac's own info message saves the record for the
+                    // endpoint actually reached (ConnectedMacRecord).
+                    if (macName != null) {
+                        val plusStatus = macIsPlus ?: uiState.lastConnectedDevice?.isPlus ?: isPlus
+                        viewModel.saveLastConnectedDevice(
+                            macName,
+                            plusStatus,
+                            symmetricKey,
+                            connectedIp = ipAddress,
+                            connectedPort = port
+                        )
+                    }
                 } else {
                     viewModel.setResponse("Failed to connect")
                 }
@@ -520,10 +534,17 @@ fun AirSyncMainScreen(
                             viewModel.updateSymmetricKey(symmetricKey)
                         }
 
-                        // Trigger connection
+                        // Connect to exactly the scanned Mac; the UI fields above can be changed
+                        // by a reconnect or network change before this runs
                         scope.launch {
                             delay(300)  // Brief delay to ensure UI updates
-                            connect()
+                            connect(
+                                ipAddress = ip,
+                                port = port,
+                                symmetricKey = symmetricKey?.takeIf { it.isNotBlank() } ?: uiState.symmetricKey,
+                                macName = pcName,
+                                macIsPlus = isPlus
+                            )
                         }
                     } else {
                         Toast.makeText(context, "Invalid QR code format", Toast.LENGTH_SHORT).show()
@@ -878,7 +899,9 @@ fun AirSyncMainScreen(
                                                         connect(
                                                             ipAddress = networkAwareDevice.ipAddress,
                                                             port = networkAwareDevice.port,
-                                                            symmetricKey = networkAwareDevice.symmetricKey
+                                                            symmetricKey = networkAwareDevice.symmetricKey,
+                                                            macName = networkAwareDevice.name,
+                                                            macIsPlus = networkAwareDevice.isPlus
                                                         )
                                                     } else {
                                                         // Fallback to legacy stored device
@@ -888,7 +911,9 @@ fun AirSyncMainScreen(
                                                         connect(
                                                             ipAddress = device.ipAddress,
                                                             port = device.port,
-                                                            symmetricKey = device.symmetricKey
+                                                            symmetricKey = device.symmetricKey,
+                                                            macName = device.name,
+                                                            macIsPlus = device.isPlus
                                                         )
                                                     }
                                                 }
@@ -1006,7 +1031,8 @@ fun AirSyncMainScreen(
                                                                             deviceId = device.id,
                                                                             ipAddress = bestIp,
                                                                             port = devicePort,
-                                                                            symmetricKey = savedKey ?: uiState.symmetricKey
+                                                                            symmetricKey = savedKey ?: uiState.symmetricKey,
+                                                                            macName = deviceName
                                                                         )
                                                                     }
                                                                     .padding(
@@ -1422,17 +1448,28 @@ fun AirSyncMainScreen(
 
         // Dialogs
         if (uiState.isDialogVisible) {
+            val target = uiState.pairingTarget
             ConnectionDialog(
                 deviceName = deviceInfo.name,
                 localIp = deviceInfo.localIp,
-                desktopIp = uiState.ipAddress,
-                port = uiState.port,
-                pcName = pcName ?: uiState.lastConnectedDevice?.name,
-                isPlus = uiState.lastConnectedDevice?.isPlus ?: isPlus,
+                desktopIp = target?.ipAddress ?: uiState.ipAddress,
+                port = target?.port ?: uiState.port,
+                pcName = target?.name ?: pcName ?: uiState.lastConnectedDevice?.name,
+                isPlus = target?.isPlus ?: uiState.lastConnectedDevice?.isPlus ?: isPlus,
                 onDismiss = { viewModel.setDialogVisible(false) },
                 onConnect = {
                     viewModel.setDialogVisible(false)
-                    connect()
+                    if (target != null) {
+                        connect(
+                            ipAddress = target.ipAddress,
+                            port = target.port,
+                            symmetricKey = target.symmetricKey,
+                            macName = target.name,
+                            macIsPlus = target.isPlus
+                        )
+                    } else {
+                        connect()
+                    }
                 }
             )
         }

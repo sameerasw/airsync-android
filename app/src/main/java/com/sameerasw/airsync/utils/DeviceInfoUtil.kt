@@ -99,12 +99,29 @@ object DeviceInfoUtil {
         return (a.bits() and mask) == (b.bits() and mask)
     }
 
+    private fun wifiNetworkIpv4(connectivityManager: ConnectivityManager): String? {
+        @Suppress("DEPRECATION")
+        val wifi = connectivityManager.allNetworks.firstOrNull { network ->
+            val caps = connectivityManager.getNetworkCapabilities(network)
+            caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+                !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+        } ?: return null
+        return connectivityManager.getLinkProperties(wifi)?.linkAddresses
+            ?.map { it.address }
+            ?.firstOrNull { it is Inet4Address && !it.isLoopbackAddress }
+            ?.hostAddress
+    }
+
     fun getWifiIpAddress(context: Context): String? {
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 // Use ConnectivityManager and LinkProperties for Android 12+
                 val connectivityManager =
                     context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+                // While a VPN runs it is the active network and reports Wi-Fi as its transport, so
+                // its tunnel address would be taken as the Wi-Fi address. The Mac cannot reach that
+                // address, and saved Macs are looked up by it. Use the Wi-Fi network itself.
+                wifiNetworkIpv4(connectivityManager)?.let { return it }
                 val activeNetwork = connectivityManager.activeNetwork
                 val networkCapabilities = connectivityManager.getNetworkCapabilities(activeNetwork)
                 if (networkCapabilities != null &&

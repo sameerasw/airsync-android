@@ -600,7 +600,12 @@ object WebSocketMessageHandler {
                 // Update last connected device info with Mac name and Plus flag
                 try {
                     val ds = DataStoreManager(context)
-                    val last = ds.getLastConnectedDevice().first()
+                    val last = ConnectedMacRecord.of(
+                        ds.getLastConnectedDevice().first(),
+                        WebSocketUtil.activeEndpoint(),
+                        macName,
+                        System.currentTimeMillis()
+                    )
                     if (last != null) {
                         // Extract model and device type from macInfo
                         val model = data.optString("model", "").ifBlank { null }

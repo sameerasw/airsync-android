@@ -36,8 +36,13 @@ object WebSocketUtil {
     var currentIpAddress: String? = null
     private var currentPort: Int? = null
     private var currentSymmetricKey: javax.crypto.SecretKey? = null
+    private var currentKeyText: String? = null
     private val isConnected = AtomicBoolean(false)
     private val isConnecting = AtomicBoolean(false)
+
+    // Raised by each manual attempt: sockets of an earlier attempt that are still opening or failing
+    // are dropped instead of winning against it or counting as its failures
+    private val attemptGeneration = java.util.concurrent.atomic.AtomicInteger(0)
 
     private fun updateConnectedStatus(status: Boolean) {
         isConnected.set(status)
@@ -126,9 +131,19 @@ object WebSocketUtil {
         appContext = context.applicationContext
 
         if (isConnecting.get() || isConnected.get()) {
-            Log.d(TAG, "Already connected or connecting")
-            return
+            if (!manualAttempt) {
+                Log.d(TAG, "Already connected or connecting")
+                return
+            }
+            // A manual attempt (pairing, Connect) names the Mac and key the user wants. A background
+            // attempt still running, possibly with an outdated key, must not swallow it: the caller
+            // would only see a timeout.
+            Log.i(TAG, "Manual connection replaces the running connection")
+            // Its caller must not take this as its own failure (and schedule a reconnect)
+            onConnectionStatusChanged = null
+            disconnect(context, replacing = true)
         }
+        val attempt = if (manualAttempt) attemptGeneration.incrementAndGet() else attemptGeneration.get()
 
         // If user initiates a manual attempt, stop any auto-reconnect loop
         if (manualAttempt) {
@@ -151,6 +166,16 @@ object WebSocketUtil {
             val anyLocal = ipList.any { isLocalNetwork(context, it) }
             if (!anyLocal) {
                 Log.e(TAG, "None of the provided IP addresses are in the local network: $ipAddress")
+                onConnectionStatus?.invoke(false)
+                return@launch
+            }
+
+            // A key that does not decode ends this attempt, not the app; a blank one means none
+            val keyText = symmetricKey?.takeIf { it.isNotBlank() }
+            val key = try {
+                keyText?.let { CryptoUtil.decodeKey(it) }
+            } catch (e: IllegalArgumentException) {
+                Log.e(TAG, "Connection key is not valid")
                 onConnectionStatus?.invoke(false)
                 return@launch
             }
@@ -184,9 +209,12 @@ object WebSocketUtil {
                     }
                 }
             }
+            // A manual attempt started meanwhile owns the target and key now
+            if (attempt != attemptGeneration.get()) return@launch
             currentIpAddress = ipAddress
             currentPort = port
-            currentSymmetricKey = symmetricKey?.let { CryptoUtil.decodeKey(it) }
+            currentSymmetricKey = key
+            currentKeyText = keyText
             onConnectionStatusChanged = onConnectionStatus
             onMessageReceived = onMessage
 
@@ -235,7 +263,7 @@ object WebSocketUtil {
                     Log.d(TAG, "Attempting connection to $url")
 
                     CoroutineScope(Dispatchers.IO).launch {
-                        if (isConnected.get() || connectionStarted.get()) return@launch
+                        if (attempt != attemptGeneration.get() || isConnected.get() || connectionStarted.get()) return@launch
 
                         val request = Request.Builder()
                             .url(url)
@@ -251,7 +279,7 @@ object WebSocketUtil {
 
                         val listener = object : WebSocketListener() {
                             override fun onOpen(webSocket: WebSocket, response: Response) {
-                                if (isConnected.get() || !connectionStarted.compareAndSet(
+                                if (attempt != attemptGeneration.get() || isConnected.get() || !connectionStarted.compareAndSet(
                                         false,
                                         true
                                     )
@@ -441,6 +469,10 @@ object WebSocketUtil {
                                 t: Throwable,
                                 response: Response?
                             ) {
+                                if (attempt != attemptGeneration.get() && webSocket != WebSocketUtil.webSocket) {
+                                    Log.d(TAG, "Failure of a replaced attempt ignored: $url")
+                                    return
+                                }
                                 val totalToTry = ipList.size
                                 val failedCount = failedAttempts.incrementAndGet()
                                 val wasActive = webSocket == WebSocketUtil.webSocket
@@ -731,7 +763,7 @@ object WebSocketUtil {
      * (handshake timeout, network change, socket error) must pass false so auto-reconnect can
      * still resume.
      */
-    fun disconnect(context: Context? = null, manual: Boolean = false) {
+    fun disconnect(context: Context? = null, manual: Boolean = false, replacing: Boolean = false) {
         Log.d(TAG, "Disconnecting WebSocket (manual=$manual)")
 
         if (manual) {
@@ -800,7 +832,7 @@ object WebSocketUtil {
             if (manual && bleManager != null && bleManager.isAuthenticated) {
                 BleTransportBridge.sendManualDisconnect()
             }
-            bleManager?.disconnectAllConnectedDevices()
+            if (!replacing) bleManager?.disconnectAllConnectedDevices() // a manual attempt keeps BLE
         } catch (e: Exception) {
             Log.w(TAG, "Error disconnecting BLE devices: ${e.message}")
         }
@@ -834,6 +866,16 @@ object WebSocketUtil {
 
     fun isWifiConnected(): Boolean {
         return isConnected.get()
+    }
+
+    /** Address, port and key of the Mac the open socket reached. */
+    data class Endpoint(val ipAddress: String, val port: Int, val symmetricKey: String?)
+
+    /** The Mac the open Wi-Fi socket reached, or null when no socket is open. */
+    fun activeEndpoint(): Endpoint? {
+        val ip = currentIpAddress ?: return null
+        if (!isSocketOpen.get()) return null
+        return Endpoint(ip, currentPort ?: 6996, currentKeyText)
     }
 
     fun isConnected(): Boolean {
