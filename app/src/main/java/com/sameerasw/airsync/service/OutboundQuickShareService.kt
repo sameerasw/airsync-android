@@ -20,10 +20,15 @@ import com.sameerasw.airsync.quickshare.QuickShareDiscovery
 import com.sameerasw.airsync.utils.NotificationUtil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.io.File
+import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.SocketTimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Foreground service that sends one or more files to the paired Mac via Quick Share, initiated
@@ -37,6 +42,8 @@ class OutboundQuickShareService : Service() {
         private const val NOTIFICATION_ID = 2101
         private const val CHANNEL_ID = "quick_share_send_channel"
         private const val DISCOVERY_TIMEOUT_MS = 15_000L
+        private const val CONNECT_TIMEOUT_MS = 10_000
+        private const val RESULT_NOTIFICATION_ID = 2102
 
         const val EXTRA_URIS = "uris"
 
@@ -54,10 +61,24 @@ class OutboundQuickShareService : Service() {
 
     private lateinit var dataStoreManager: DataStoreManager
     private val serviceScope = CoroutineScope(Dispatchers.IO)
-    private var discovery: QuickShareDiscovery? = null
-    private var connection: OutboundQuickShareConnection? = null
+
+    // One transfer at a time, and every share gets sent. A share that came while a transfer was
+    // open used to be dropped without a word. A transfer that hung (the Mac never answered, 2026-12-23 13:09)
+    // or failed left the service "connecting" for good, so every later share was dropped as well, until the
+    // app restarted. Now shares wait in a queue, every attempt ends (sent, declined, failed or timed out),
+    // and then the next one starts.
+    private val queue = ArrayDeque<List<Uri>>()   // guarded by this
+    private var current: Attempt? = null          // guarded by this
     @Volatile
-    private var connecting = false
+    private var lastStartId = 0
+
+    private class Attempt {
+        val connecting = AtomicBoolean(false)
+        val ended = AtomicBoolean(false)
+        @Volatile var discovery: QuickShareDiscovery? = null
+        @Volatile var connection: OutboundQuickShareConnection? = null
+        @Volatile var timeoutJob: Job? = null
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -75,19 +96,32 @@ class OutboundQuickShareService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStartId = startId
         val uris: List<Uri> = intent?.getParcelableArrayListExtra(EXTRA_URIS) ?: emptyList()
         if (uris.isEmpty()) {
-            Log.w(TAG, "No files to send, stopping")
-            stopSelf()
+            Log.w(TAG, "No files to send")
+            stopIfIdle()
             return START_NOT_STICKY
         }
+        val waiting = synchronized(this) {
+            queue.addLast(uris)
+            if (current == null) 0 else queue.size
+        }
+        if (waiting == 0) startNext() else Log.i(TAG, "A transfer is open: this share waits ($waiting in the queue)")
+        return START_NOT_STICKY
+    }
+
+    private fun startNext() {
+        val attempt = Attempt()
+        val uris = synchronized(this) {
+            if (current != null) null else queue.removeFirstOrNull()?.also { current = attempt }
+        } ?: return
 
         serviceScope.launch {
             val pairedDevice = dataStoreManager.getLastConnectedDevice().first()
             if (pairedDevice == null) {
                 Log.w(TAG, "No paired Mac, cannot send")
-                updateNotification("No paired Mac found")
-                stopSelf()
+                end(attempt, "No paired Mac found", failed = true)
                 return@launch
             }
 
@@ -100,80 +134,78 @@ class OutboundQuickShareService : Service() {
             val files = uris.mapNotNull { toPendingFile(it) }
             if (files.isEmpty()) {
                 Log.w(TAG, "Could not read any of the shared files")
-                updateNotification("Couldn't read the selected file(s)")
-                stopSelf()
+                end(attempt, "Couldn't read the selected file(s)", failed = true)
                 return@launch
             }
 
             updateNotification("Looking for ${pairedDevice.name}...")
-            findAndSend(pairedDevice.name, ourName, files)
+            findAndSend(attempt, pairedDevice.name, ourName, files)
         }
-
-        return START_NOT_STICKY
     }
 
     private fun findAndSend(
+        attempt: Attempt,
         macName: String,
         ourName: String,
         files: List<OutboundQuickShareConnection.PendingFile>
     ) {
         val d = QuickShareDiscovery(this)
-        discovery = d
+        attempt.discovery = d
 
-        val timeoutJob = serviceScope.launch {
-            kotlinx.coroutines.delay(DISCOVERY_TIMEOUT_MS)
-            if (connection == null) {
+        attempt.timeoutJob = serviceScope.launch {
+            delay(DISCOVERY_TIMEOUT_MS)
+            if (!attempt.connecting.get()) {
                 Log.w(TAG, "Discovery timed out")
-                updateNotification("Couldn't find $macName")
-                d.stop()
-                kotlinx.coroutines.delay(2000)
-                stopSelf()
+                end(attempt, "Couldn't find $macName", failed = true)
             }
         }
 
         d.start(macName) { resolved ->
-            if (connecting) return@start // already connecting/connected
-            connecting = true
-            timeoutJob.cancel()
+            if (attempt.ended.get() || !attempt.connecting.compareAndSet(false, true)) return@start
+            attempt.timeoutJob?.cancel()
             d.stop()
 
             // NSD resolve callbacks land on the main thread — do the blocking socket connect
             // off of it.
             serviceScope.launch {
                 try {
-                    val socket = Socket(resolved.host, resolved.port)
+                    val socket = Socket()
+                    socket.connect(InetSocketAddress(resolved.host, resolved.port), CONNECT_TIMEOUT_MS)
                     val conn = OutboundQuickShareConnection(
                         context = this@OutboundQuickShareService,
                         socket = socket,
                         ourDeviceName = ourName,
                         files = files
                     )
-                    connection = conn
-                    wireCallbacks(conn, macName)
+                    attempt.connection = conn
+                    if (attempt.ended.get()) {
+                        conn.closeConnection()
+                        return@launch
+                    }
+                    wireCallbacks(attempt, conn, macName)
+                    Log.i(TAG, "Connected to the Mac, sending ${files.size} file(s)")
                     conn.start()
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to connect to $macName", e)
-                    updateNotification("Couldn't connect to $macName")
-                    kotlinx.coroutines.delay(2000)
-                    stopSelf()
+                    end(attempt, "Couldn't connect to $macName", failed = true)
                 }
             }
         }
     }
 
-    private fun wireCallbacks(conn: OutboundQuickShareConnection, macName: String) {
+    private fun wireCallbacks(attempt: Attempt, conn: OutboundQuickShareConnection, macName: String) {
         conn.onConnectionReady = { pin ->
             Log.d(TAG, "Connection ready, PIN: $pin")
             updateNotification("Connecting to $macName (PIN $pin)...")
         }
 
+        conn.onAwaitingAccept = {
+            updateNotification("Waiting for $macName to accept...")
+        }
+
         conn.onRejected = {
-            Log.d(TAG, "Transfer rejected by $macName")
-            updateNotification("$macName declined the transfer")
-            serviceScope.launch {
-                kotlinx.coroutines.delay(2000)
-                stopSelf()
-            }
+            Log.i(TAG, "Transfer declined by the Mac")
+            end(attempt, "$macName declined the transfer", failed = true)
         }
 
         var lastUpdate = 0L
@@ -204,17 +236,42 @@ class OutboundQuickShareService : Service() {
 
         conn.onError = { e ->
             Log.e(TAG, "Transfer error", e)
-            updateNotification("Failed to send to $macName")
+            val text = if (e is SocketTimeoutException) "No answer from $macName, nothing was sent" else "Failed to send to $macName"
+            end(attempt, text, failed = true)
         }
 
         conn.onFinished = {
-            Log.d(TAG, "Transfer to $macName finished")
-            updateNotification("Sent to $macName")
-            serviceScope.launch {
-                kotlinx.coroutines.delay(1500)
-                stopSelf()
+            Log.i(TAG, "Transfer finished")
+            end(attempt, "Sent to $macName", failed = false)
+        }
+    }
+
+    /**
+     * Ends [attempt] once, whatever ended it, then starts the next share or stops the service.
+     * A failure stays as its own notification: the sending one goes away with the service.
+     */
+    private fun end(attempt: Attempt, message: String, failed: Boolean) {
+        if (!attempt.ended.compareAndSet(false, true)) return
+        attempt.timeoutJob?.cancel()
+        attempt.discovery?.stop()
+        attempt.connection?.closeConnection()
+        if (failed) showResult(message) else updateNotification(message)
+        val more = synchronized(this) {
+            if (current === attempt) current = null
+            queue.isNotEmpty()
+        }
+        serviceScope.launch {
+            if (more) startNext() else {
+                delay(1500)
+                stopIfIdle()
             }
         }
+    }
+
+    /** Stops only when nothing is open or waiting, and only if no share came after the last one seen. */
+    private fun stopIfIdle() {
+        val idle = synchronized(this) { current == null && queue.isEmpty() }
+        if (idle) stopSelf(lastStartId)
     }
 
     private fun toPendingFile(uri: Uri): OutboundQuickShareConnection.PendingFile? {
@@ -287,6 +344,17 @@ class OutboundQuickShareService : Service() {
         }
     }
 
+    private fun showResult(content: String) {
+        val n = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle("Sending via AirSync")
+            .setContentText(content)
+            .setSmallIcon(R.drawable.ic_laptop_24)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+        getSystemService(NotificationManager::class.java).notify(RESULT_NOTIFICATION_ID, n)
+    }
+
     private fun updateNotification(content: String) {
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, createNotification(content))
     }
@@ -304,8 +372,10 @@ class OutboundQuickShareService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
-        discovery?.stop()
-        connection?.closeConnection()
+        synchronized(this) { current }?.let {
+            it.discovery?.stop()
+            it.connection?.closeConnection()
+        }
         // Clean up the cache copies QuickShareSendActivity made (see copyUrisToCache) now that
         // this transfer attempt is done, successful or not.
         File(cacheDir, "quickshare_outgoing").deleteRecursively()
