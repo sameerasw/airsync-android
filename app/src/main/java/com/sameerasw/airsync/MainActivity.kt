@@ -47,6 +47,7 @@ import com.sameerasw.airsync.crash.CrashReportActivity
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import java.net.URLDecoder
+import com.sameerasw.airsync.utils.PairingLink
 
 object AdbDiscoveryHolder {
     private var discovery: AdbMdnsDiscovery? = null
@@ -354,33 +355,14 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val data: android.net.Uri? = intent?.data
-        val ip = data?.host
-        val port = data?.port?.takeIf { it != -1 }?.toString()
+        val pairing = PairingLink.parse(intent?.data?.toString())
+        val ip = pairing?.ip
+        val port = pairing?.port?.toString()
+        val pcName = pairing?.name
+        val isPlus = pairing?.isPlus ?: false
+        val symmetricKey = pairing?.key
 
-        // Parse QR code parameters
-        var pcName: String? = null
-        var isPlus = false
-        var symmetricKey: String? = null
-
-        data?.let { uri ->
-            val urlString = uri.toString()
-            val queryPart = urlString.substringAfter('?', "")
-            if (queryPart.isNotEmpty()) {
-                val params = queryPart.split('?')
-                val paramMap = params.associate {
-                    val parts = it.split('=', limit = 2)
-                    val key = parts.getOrNull(0) ?: ""
-                    val value = parts.getOrNull(1) ?: ""
-                    key to value
-                }
-                pcName = paramMap["name"]?.let { URLDecoder.decode(it, "UTF-8") }
-                isPlus = paramMap["plus"]?.toBooleanStrictOrNull() ?: false
-                symmetricKey = paramMap["key"]
-            }
-        }
-
-        val isFromQrScan = data != null
+        val isFromQrScan = pairing != null
 
         setContent {
             val viewModel: com.sameerasw.airsync.presentation.viewmodel.AirSyncViewModel =

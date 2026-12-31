@@ -29,21 +29,16 @@ object BleTransportBridge {
         }
     }
 
-    // The proof of knowing the token for one challenge; label is 'C' for the client's, 'S' for the server's.
-    fun authProof(label: Char, token: String, clientNonce: ByteArray, serverNonce: ByteArray): ByteArray {
-        val mac = javax.crypto.Mac.getInstance("HmacSHA256")
-        mac.init(javax.crypto.spec.SecretKeySpec(token.toByteArray(Charsets.UTF_8), "HmacSHA256"))
-        mac.update(label.code.toByte())
-        mac.update(clientNonce)
-        mac.update(serverNonce)
-        return mac.doFinal().copyOf(BleConstants.AUTH_PROOF_BYTES)
-    }
-
     // --- Outbound (Android -> Mac) ---
 
-    fun sendNotification(pkg: String, appName: String, title: String, text: String) {
-        val payload = listOf(pkg, appName, title, text).joinToString(BleConstants.DELIMITER)
-        gattServer?.sendChunkedNotification(BleConstants.CHAR_NOTIFICATION_DATA, payload)
+    fun sendNotification(pkg: String, appName: String, title: String, text: String, id: String? = null, traceId: String? = null): Boolean {
+        val server = gattServer ?: return false
+        val payload = if (server.isEncrypted && !id.isNullOrEmpty()) {
+            BleNotificationPayload.sealed(pkg, appName, title, text, id)
+        } else {
+            BleNotificationPayload.plain(pkg, appName, title, text)
+        }
+        return server.sendChunkedNotification(BleConstants.CHAR_NOTIFICATION_DATA, payload, traceId)
     }
 
     fun sendBatteryStatus(battery: BatteryInfo) {
@@ -216,7 +211,7 @@ object BleTransportBridge {
             val actionName = parts[1]
             // Reply text is optional and was previously dropped, so inline replies
             // never worked over BLE. Empty means "plain button", not an empty reply.
-            val replyText = parts.getOrNull(2)?.takeIf { it.isNotEmpty() }
+            val replyText = parts.drop(2).joinToString(BleConstants.DELIMITER).takeIf { it.isNotEmpty() }
             com.sameerasw.airsync.utils.NotificationDismissalUtil.performNotificationAction(
                 id,
                 actionName,

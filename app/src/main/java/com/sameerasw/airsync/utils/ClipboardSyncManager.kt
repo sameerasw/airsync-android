@@ -84,6 +84,7 @@ object ClipboardSyncManager {
      */
     private fun syncClipboardToDesktop(text: String, sensitive: Boolean = false) {
         if (text.isBlank()) return
+        if (!sensitive) TimingLog.clipboardCaptured()
 
         syncScope.launch(Dispatchers.IO) {
             try {
@@ -161,6 +162,7 @@ object ClipboardSyncManager {
         try {
             lastReceivedText = text
             lastReceivedAt = SystemClock.elapsedRealtime()
+            WebSocketUtil.noteIncomingClipboard()
 
             // Always update clipboard with the full received text
             val updated = ClipboardUtil.setClipboardText(context, text, sensitive)
@@ -253,8 +255,9 @@ object ClipboardSyncManager {
     /**
      * Manually sync specific text (share target)
      */
-    fun syncTextToDesktop(text: String, sensitive: Boolean = false): Boolean {
+    fun syncTextToDesktop(text: String, sensitive: Boolean = false, seq: Int = -1): Boolean {
         if (text.isBlank()) return false
+        if (!sensitive) TimingLog.clipboardCaptured(seq)
 
         return try {
             val clipboardJson = JsonUtil.createClipboardUpdateJson(text, sensitive)

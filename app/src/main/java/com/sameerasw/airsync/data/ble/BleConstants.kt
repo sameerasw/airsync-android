@@ -46,9 +46,10 @@ object BleConstants {
     // A raw token written on its own is no longer accepted.
     const val AUTH_HELLO: Byte = 0x02
     const val AUTH_PROOF: Byte = 0x03
+    const val AUTH_HELLO_ENCRYPTED: Byte = 0x04
     const val AUTH_NONCE_BYTES = 16
     const val AUTH_PROOF_BYTES = 16
-    const val AUTH_VERSION = 2
+    const val AUTH_VERSION = 3
 
     // Chunking
     const val MAX_MTU = 512

@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
+    <files-path
+        name="timing"
+        path="timing/" />
     <external-path
         name="downloads"
         path="Download/" />

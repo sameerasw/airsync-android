@@ -1,6 +1,7 @@
 package com.sameerasw.airsync.utils
 
 import org.json.JSONObject
+import com.sameerasw.airsync.data.ble.BleConstants
 
 object JsonUtil {
 
@@ -24,8 +25,8 @@ object JsonUtil {
         targetIpAddress: String? = null
     ): String {
         val targetIpJson =
-            if (targetIpAddress != null) """, "targetIpAddress": "$targetIpAddress" """ else ""
-        return """{"type":"device","data":{"name":"${escape(name)}","ipAddress":"$ipAddress","port":$port,"version":"${escape(version)}","adbPorts":[]$targetIpJson}}"""
+            if (targetIpAddress != null) """, "targetIpAddress": "${escape(targetIpAddress)}" """ else ""
+        return """{"type":"device","data":{"name":"${escape(name)}","ipAddress":"${escape(ipAddress)}","port":$port,"version":"${escape(version)}","adbPorts":[]$targetIpJson}}"""
     }
 
     /**
@@ -41,10 +42,10 @@ object JsonUtil {
         targetIpAddress: String? = null,
         isLocked: Boolean
     ): String {
-        val portsJson = adbPorts.joinToString(",") { "\"$it\"" }
+        val portsJson = adbPorts.joinToString(",") { "\"${escape(it)}\"" }
         val targetIpJson =
-            if (targetIpAddress != null) """, "targetIpAddress": "$targetIpAddress" """ else ""
-        return """{"type":"device","data":{"id":"$id","name":"${escape(name)}","ipAddress":"$ipAddress","port":$port,"version":"${escape(version)}","adbPorts":[$portsJson],"isLocked":$isLocked$targetIpJson}}"""
+            if (targetIpAddress != null) """, "targetIpAddress": "${escape(targetIpAddress)}" """ else ""
+        return """{"type":"device","data":{"id":"${escape(id)}","name":"${escape(name)}","ipAddress":"${escape(ipAddress)}","port":$port,"version":"${escape(version)}","adbPorts":[$portsJson],"isLocked":$isLocked$targetIpJson}}"""
     }
 
     /**
@@ -63,19 +64,19 @@ object JsonUtil {
         isLocked: Boolean
     ): String {
         val wallpaperJson = if (wallpaperBase64 != null) {
-            ""","wallpaper":"$wallpaperBase64""""
+            ""","wallpaper":"${escape(wallpaperBase64)}""""
         } else {
             ""
         }
         val bleTokenJson = if (bleAuthToken != null) {
-            ""","bleAuthToken":"$bleAuthToken","bleAuthVersion":${com.sameerasw.airsync.data.ble.BleConstants.AUTH_VERSION}"""
+            ""","bleAuthToken":"${escape(bleAuthToken)}","bleAuthVersion":${BleConstants.AUTH_VERSION}"""
         } else {
             ""
         }
-        val portsJson = adbPorts.joinToString(",") { "\"$it\"" }
+        val portsJson = adbPorts.joinToString(",") { "\"${escape(it)}\"" }
         val targetIpJson =
-            if (targetIpAddress != null) """, "targetIpAddress": "$targetIpAddress" """ else ""
-        return """{"type":"device","data":{"id":"$id","name":"${escape(name)}","ipAddress":"$ipAddress","port":$port,"version":"${escape(version)}","adbPorts":[$portsJson],"isLocked":$isLocked$wallpaperJson$bleTokenJson$targetIpJson}}"""
+            if (targetIpAddress != null) """, "targetIpAddress": "${escape(targetIpAddress)}" """ else ""
+        return """{"type":"device","data":{"id":"${escape(id)}","name":"${escape(name)}","ipAddress":"${escape(ipAddress)}","port":$port,"version":"${escape(version)}","adbPorts":[$portsJson],"isLocked":$isLocked$wallpaperJson$bleTokenJson$targetIpJson}}"""
     }
 
     fun createMediaDragStartJson(
@@ -85,7 +86,7 @@ object JsonUtil {
         thumbnailBase64: String,
         sizeFraction: Float
     ): String {
-        return """{"type":"mediaDragStart","data":{"path":"${escape(path)}","name":"${escape(name)}","mime":"${escape(mime)}","thumbnail":"$thumbnailBase64","sizeFraction":$sizeFraction}}"""
+        return """{"type":"mediaDragStart","data":{"path":"${escape(path)}","name":"${escape(name)}","mime":"${escape(mime)}","thumbnail":"${escape(thumbnailBase64)}","sizeFraction":$sizeFraction}}"""
     }
 
     fun createMediaGridStateJson(isOpen: Boolean): String {
@@ -140,11 +141,11 @@ object JsonUtil {
         val progressIndeterminateJson = if (progressIndeterminate != null) ",\"progressIndeterminate\":$progressIndeterminate" else ""
         val ongoingJson = if (ongoing != null) ",\"ongoing\":$ongoing" else ""
         val existingJson = if (existing) ",\"existing\":true" else ""
-        return """{"type":"notification","data":{"id":"$id","title":"${escape(title)}","body":"${
+        return """{"type":"notification","data":{"id":"${escape(id)}","title":"${escape(title)}","body":"${
             escape(
                 body
             )
-        }","app":"${escape(app)}","package":"${escape(packageName)}","priority":"$priority"$actionsJson$progressJson$progressMaxJson$progressIndeterminateJson$ongoingJson$existingJson}}"""
+        }","app":"${escape(app)}","package":"${escape(packageName)}","priority":"${escape(priority)}"$actionsJson$progressJson$progressMaxJson$progressIndeterminateJson$ongoingJson$existingJson}}"""
     }
 
     /**
@@ -158,10 +159,10 @@ object JsonUtil {
     ): String {
         val safeAction = action ?: if (dismissed) "dismiss" else null
         val actionPart = safeAction?.let { ",\"action\":\"${escape(it)}\"" } ?: ""
-        return """{"type":"notificationUpdate","data":{"id":"$id","dismissed":$dismissed$actionPart}}"""
+        return """{"type":"notificationUpdate","data":{"id":"${escape(id)}","dismissed":$dismissed$actionPart}}"""
     }
 
-    private fun escape(value: String): String {
+    fun escape(value: String): String {
         val sb = StringBuilder(value.length)
         for (c in value) {
             when (c) {
@@ -201,10 +202,10 @@ object JsonUtil {
         isBuffering: Boolean = false,
         likeStatus: String
     ): String {
-        val albumArtJson = if (albumArt != null) ",\"albumArt\":\"$albumArt\"" else ""
+        val albumArtJson = if (albumArt != null) ",\"albumArt\":\"${escape(albumArt)}\"" else ""
         val albumArtLiteJson =
-            if (albumArtLite != null) ",\"albumArtLite\":\"$albumArtLite\"" else ""
-        return """{"type":"status","data":{"battery":{"level":$batteryLevel,"isCharging":$isCharging},"isPaired":$isPaired,"music":{"isPlaying":$isPlaying,"title":"${escape(title)}","artist":"${escape(artist)}","volume":$volume,"isMuted":$isMuted$albumArtJson$albumArtLiteJson,"duration":$duration,"position":$position,"positionTimestamp":$positionTimestamp,"isBuffering":$isBuffering,"likeStatus":"$likeStatus"}}}"""
+            if (albumArtLite != null) ",\"albumArtLite\":\"${escape(albumArtLite)}\"" else ""
+        return """{"type":"status","data":{"battery":{"level":$batteryLevel,"isCharging":$isCharging},"isPaired":$isPaired,"music":{"isPlaying":$isPlaying,"title":"${escape(title)}","artist":"${escape(artist)}","volume":$volume,"isMuted":$isMuted$albumArtJson$albumArtLiteJson,"duration":$duration,"position":$position,"positionTimestamp":$positionTimestamp,"isBuffering":$isBuffering,"likeStatus":"${escape(likeStatus)}"}}}"""
     }
 
     /**
@@ -215,7 +216,7 @@ object JsonUtil {
         success: Boolean,
         message: String = ""
     ): String {
-        return """{"type":"dismissalResponse","data":{"id":"$id","success":$success,"message":"${escape(message)}"}}"""
+        return """{"type":"dismissalResponse","data":{"id":"${escape(id)}","success":$success,"message":"${escape(message)}"}}"""
     }
 
     /**
@@ -227,7 +228,7 @@ object JsonUtil {
         success: Boolean,
         message: String = ""
     ): String {
-        return """{"type":"notificationActionResponse","data":{"id":"$id","action":"${
+        return """{"type":"notificationActionResponse","data":{"id":"${escape(id)}","action":"${
             escape(
                 actionName
             )
@@ -238,7 +239,7 @@ object JsonUtil {
      * Creates a response JSON for media control result
      */
     fun createMediaControlResponse(action: String, success: Boolean, message: String = ""): String {
-        return """{"type":"mediaControlResponse","data":{"action":"$action","success":$success,"message":"${escape(message)}"}}"""
+        return """{"type":"mediaControlResponse","data":{"action":"${escape(action)}","success":$success,"message":"${escape(message)}"}}"""
     }
 
     /**
@@ -249,7 +250,7 @@ object JsonUtil {
         success: Boolean,
         message: String = ""
     ): String {
-        return """{"type":"volumeControlResponse","data":{"action":"$action","success":$success,"message":"${escape(message)}"}}"""
+        return """{"type":"volumeControlResponse","data":{"action":"${escape(action)}","success":$success,"message":"${escape(message)}"}}"""
     }
 
     /**
@@ -262,9 +263,9 @@ object JsonUtil {
         val appEntries = apps.joinToString(",") { app ->
             val iconData = iconMap[app.packageName] ?: ""
             """
-            "${app.packageName}": {
+            "${escape(app.packageName)}": {
                 "name": "${escape(app.appName)}",
-                "icon": "$iconData",
+                "icon": "${escape(iconData)}",
                 "listening": ${app.isEnabled},
                 "systemApp": ${app.isSystemApp}
             }
@@ -291,7 +292,7 @@ object JsonUtil {
         newState: Boolean,
         message: String = ""
     ): String {
-        return """{"type":"toggleAppNotifResponse","data":{"package":"$packageName","success":$success,"newState":$newState,"message":"${escape(message)}"}}"""
+        return """{"type":"toggleAppNotifResponse","data":{"package":"${escape(packageName)}","success":$success,"newState":$newState,"message":"${escape(message)}"}}"""
     }
 
     /**

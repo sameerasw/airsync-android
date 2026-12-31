@@ -123,6 +123,12 @@ class AirSyncService : Service() {
             }
         }
 
+        scope.launch {
+            com.sameerasw.airsync.AirSyncApp.getBleConnectionManager()?.connectionState?.collect {
+                updateNotification()
+            }
+        }
+
         // Monitor connection status, auto-reconnect, and battery status to update notification live
         scope.launch {
             MacDeviceStatusManager.macDeviceStatus.collect {

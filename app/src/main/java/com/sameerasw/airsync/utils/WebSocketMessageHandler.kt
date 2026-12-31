@@ -85,7 +85,7 @@ object WebSocketMessageHandler {
                 "toggleNowPlaying" -> handleToggleNowPlaying(context, data)
                 "macVolume" -> handleMacVolume(data)
                 "modifierStatus" -> handleModifierStatus(data)
-                "ping" -> handlePing(context)
+                "ping" -> handlePing(data)
                 "status" -> handleMacDeviceStatus(context, data)
                 "lockStatus" -> MacDeviceStatusManager.setMacLocked(data.optBoolean("isLocked"))
                 "macInfo" -> handleMacInfo(context, data)
@@ -439,10 +439,18 @@ object WebSocketMessageHandler {
         }
     }
 
-    private fun handlePing(context: Context) {
+    private fun handlePing(data: JSONObject) {
         try {
+            val receivedAt = System.currentTimeMillis()
             // Reply immediately with lightweight pong message to keep session active
-            val pongJson = "{\"type\":\"pong\",\"data\":{}}"
+            val pongJson = if (data.has("t1")) {
+                JSONObject().put("type", "pong").put(
+                    "data",
+                    JSONObject().put("t1", data.optLong("t1")).put("t2", receivedAt).put("t3", System.currentTimeMillis())
+                ).toString()
+            } else {
+                "{\"type\":\"pong\",\"data\":{}}"
+            }
             WebSocketUtil.sendMessage(pongJson)
         } catch (e: Exception) {
             Log.e(TAG, "Error handling ping: ${e.message}")
