@@ -14,6 +14,15 @@ object CryptoUtil {
     private const val NONCE_SIZE_BYTES = 12
     private const val TAG_SIZE_BITS = 128
 
+    fun parseKey(base64Key: String?): SecretKey? {
+        val bytes = try {
+            java.util.Base64.getDecoder().decode(base64Key?.trim() ?: return null)
+        } catch (_: IllegalArgumentException) {
+            return null
+        }
+        return if (bytes.size == 32) SecretKeySpec(bytes, "AES") else null
+    }
+
     fun decodeKey(base64Key: String): SecretKey {
         val keyBytes = Base64.decode(base64Key, Base64.DEFAULT)
         return SecretKeySpec(keyBytes, "AES")
@@ -21,7 +30,7 @@ object CryptoUtil {
 
     fun decryptMessage(base64Combined: String, key: SecretKey): String? {
         return try {
-            val combined = Base64.decode(base64Combined, Base64.DEFAULT)
+            val combined = java.util.Base64.getDecoder().decode(base64Combined)
 
             if (combined.size < NONCE_SIZE_BYTES) {
                 return null // Invalid message
@@ -54,7 +63,7 @@ object CryptoUtil {
             val ciphertext = cipher.doFinal(message.toByteArray(StandardCharsets.UTF_8))
 
             val combined = nonce + ciphertext
-            Base64.encodeToString(combined, Base64.NO_WRAP)
+            java.util.Base64.getEncoder().encodeToString(combined)
         } catch (e: Exception) {
             e.printStackTrace()
             null
