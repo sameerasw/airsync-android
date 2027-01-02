@@ -24,6 +24,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -46,6 +47,8 @@ class BleGattServer(private val context: Context) {
         private const val MAX_NOTIFICATION_BYTES = 500
         private const val SERVICE_REFRESH_DELAY_MS = 500L
         private const val CLOCK_PREFIX = "clock|"
+        private const val HEARTBEAT_INTERVAL_MS = 15_000L
+        private val CCCD_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
         private val authenticatedFlag = java.util.concurrent.atomic.AtomicBoolean(false)
         fun isAnyAuthenticated(): Boolean = authenticatedFlag.get()
     }
@@ -84,6 +87,9 @@ class BleGattServer(private val context: Context) {
     private var refreshingService = false
     private val serviceRefresh = BleServiceRefresh()
     private val isSending = mutableMapOf<UUID, Boolean>()
+    // Tracks characteristics a client explicitly unsubscribed from via CCCD.
+    // Defaults to enabled so bonded clients reusing cached isNotifying=true still receive heartbeats.
+    private val unsubscribedNotifyChars = ConcurrentHashMap<String, MutableSet<UUID>>()
 
     var isAuthenticated = false
         private set
@@ -146,6 +152,7 @@ class BleGattServer(private val context: Context) {
         stopHeartbeat()
         clearQueues()
         pendingChallenges.clear()
+        unsubscribedNotifyChars.clear()
         pendingServices.clear()
         try {
             stopAdvertising()
@@ -159,6 +166,15 @@ class BleGattServer(private val context: Context) {
         } catch (e: Exception) {
             Log.w(TAG, "Error closing GATT server: ${e.message}")
         }
+    }
+
+    /**
+     * Permanently stop the server and cancel its coroutine scope.
+     * Use [stop] when the server instance may be restarted (e.g., Bluetooth adapter toggle).
+     */
+    fun destroy() {
+        stop()
+        scope.cancel()
     }
 
     private fun publishState() {
@@ -200,10 +216,10 @@ class BleGattServer(private val context: Context) {
         val advertiser = adapter.bluetoothLeAdvertiser ?: return
 
         val settings = AdvertiseSettings.Builder()
-            .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_BALANCED)
+            .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_POWER)
             .setConnectable(true)
             .setTimeout(0)
-            .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM)
+            .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_LOW)
             .build()
 
         val data = AdvertiseData.Builder()
@@ -309,6 +325,7 @@ class BleGattServer(private val context: Context) {
                 connectedDevices.remove(device)
                 serviceRefresh.disconnected(device.address)
                 pendingChallenges.remove(device.address)
+                unsubscribedNotifyChars.remove(device.address)
                 if (device == authenticatedDevice) {
                     isAuthenticated = false
                     authenticatedFlag.set(false)
@@ -528,6 +545,22 @@ class BleGattServer(private val context: Context) {
                 TAG,
                 "Descriptor write request: ${descriptor.uuid}, value: ${value.contentToString()}"
             )
+            if (descriptor.uuid == CCCD_UUID) {
+                val charUuid = descriptor.characteristic?.uuid
+                if (charUuid != null) {
+                    when {
+                        value.contentEquals(BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE) -> {
+                            unsubscribedNotifyChars
+                                .getOrPut(device.address) { ConcurrentHashMap.newKeySet() }
+                                .add(charUuid)
+                        }
+                        value.contentEquals(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) ||
+                            value.contentEquals(BluetoothGattDescriptor.ENABLE_INDICATION_VALUE) -> {
+                            unsubscribedNotifyChars[device.address]?.remove(charUuid)
+                        }
+                    }
+                }
+            }
             if (responseNeeded) {
                 gattServer?.sendResponse(
                     device,
@@ -765,17 +798,23 @@ class BleGattServer(private val context: Context) {
         startHeartbeat()
     }
 
+    private fun isNotifyExplicitlyDisabled(device: BluetoothDevice, uuid: UUID): Boolean =
+        unsubscribedNotifyChars[device.address]?.contains(uuid) == true
+
     private fun startHeartbeat() {
         stopHeartbeat()
         heartbeatJob = scope.launch {
             while (isActive && isAuthenticated) {
-                delay(5000)
+                delay(HEARTBEAT_INTERVAL_MS)
                 checkLink()
                 if (!isAuthenticated) break
-                if (connectedDevices.isNotEmpty()) {
+                val device = authenticatedDevice ?: continue
+                if (connectedDevices.contains(device) &&
+                    !isNotifyExplicitlyDisabled(device, BleConstants.CHAR_BATTERY_LEVEL)
+                ) {
                     val level =
                         com.sameerasw.airsync.utils.DeviceInfoUtil.getBatteryInfo(context).level
-                    sendNotification(BleConstants.CHAR_BATTERY_LEVEL, byteArrayOf(level.toByte()))
+                    sendNotification(BleConstants.CHAR_BATTERY_LEVEL, byteArrayOf(level.toByte()), device)
                 }
             }
         }
@@ -979,7 +1018,7 @@ class BleGattServer(private val context: Context) {
         )
         // Add CCCD for notification support
         val configDescriptor = BluetoothGattDescriptor(
-            UUID.fromString("00002902-0000-1000-8000-00805f9b34fb"),
+            CCCD_UUID,
             BluetoothGattDescriptor.PERMISSION_READ or BluetoothGattDescriptor.PERMISSION_WRITE
         )
         char.addDescriptor(configDescriptor)
