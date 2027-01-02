@@ -93,7 +93,7 @@ object WebSocketUtil {
             .connectTimeout(5, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
             .readTimeout(0, TimeUnit.SECONDS) // Keep connection alive
-            .pingInterval(5, TimeUnit.SECONDS)
+            .pingInterval(60, TimeUnit.SECONDS)
             .build()
     }
 
