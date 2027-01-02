@@ -15,6 +15,7 @@ class AdbMdnsDiscovery(context: Context) {
     private val TAG = "AdbMdnsDiscovery"
     private val discoveredServices = mutableListOf<AdbServiceInfo>()
     private var discoveryListener: NsdManager.DiscoveryListener? = null
+    @Volatile
     private var isDiscovering = false
 
     data class AdbServiceInfo(
@@ -79,22 +80,35 @@ class AdbMdnsDiscovery(context: Context) {
             override fun onServiceLost(serviceInfo: NsdServiceInfo) {
                 Log.d(TAG, "Service lost: ${serviceInfo.serviceName}")
                 // Remove from discovered services
-                discoveredServices.removeAll { it.serviceName == serviceInfo.serviceName }
+                synchronized(discoveredServices) {
+                    discoveredServices.removeAll { it.serviceName == serviceInfo.serviceName }
+                }
             }
 
             override fun onDiscoveryStopped(regType: String) {
                 Log.d(TAG, "Discovery stopped for service type: $regType")
                 isDiscovering = false
+                discoveryListener = null
             }
 
             override fun onStartDiscoveryFailed(regType: String, errorCode: Int) {
                 Log.e(TAG, "Discovery start failed: Error code $errorCode")
-                nsdManager.stopServiceDiscovery(this)
+                isDiscovering = false
+                discoveryListener = null
+                try {
+                    nsdManager.stopServiceDiscovery(this)
+                } catch (_: Exception) {
+                }
             }
 
             override fun onStopDiscoveryFailed(regType: String, errorCode: Int) {
                 Log.e(TAG, "Discovery stop failed: Error code $errorCode")
-                nsdManager.stopServiceDiscovery(this)
+                isDiscovering = false
+                discoveryListener = null
+                try {
+                    nsdManager.stopServiceDiscovery(this)
+                } catch (_: Exception) {
+                }
             }
         }
     }
@@ -108,7 +122,9 @@ class AdbMdnsDiscovery(context: Context) {
             return
         }
         try {
-            discoveredServices.clear()
+            synchronized(discoveredServices) {
+                discoveredServices.clear()
+            }
             discoveryListener = createDiscoveryListener()
             // _adb-tls-connect._tcp is the standard for Android 11+ Wireless ADB
             nsdManager.discoverServices(
@@ -127,15 +143,20 @@ class AdbMdnsDiscovery(context: Context) {
      * Stop mDNS discovery
      */
     fun stopDiscovery() {
-        if (!isDiscovering || discoveryListener == null) {
+        val listener = discoveryListener
+        if (!isDiscovering || listener == null) {
+            isDiscovering = false
+            discoveryListener = null
             return
         }
         try {
-            nsdManager.stopServiceDiscovery(discoveryListener!!)
-            isDiscovering = false
+            nsdManager.stopServiceDiscovery(listener)
             Log.d(TAG, "Stopped ADB wireless discovery")
         } catch (e: Exception) {
             Log.e(TAG, "Failed to stop discovery", e)
+        } finally {
+            isDiscovering = false
+            discoveryListener = null
         }
     }
 
@@ -143,7 +164,9 @@ class AdbMdnsDiscovery(context: Context) {
      * Get the list of discovered ADB services
      */
     fun getDiscoveredServices(): List<AdbServiceInfo> {
-        return discoveredServices.toList()
+        return synchronized(discoveredServices) {
+            discoveredServices.toList()
+        }
     }
 
     /**
