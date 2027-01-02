@@ -66,6 +66,8 @@ class MediaNotificationListener : NotificationListenerService() {
             if (!enabled) {
                 // Clear cached media and pause listener
                 currentMediaInfo = null
+                lastMediaPackageName = null
+                clearAlbumArtCache()
                 isMediaListenerPaused = true
                 Log.d(TAG, "Now playing disabled: pausing media listener and clearing cache")
             } else {
@@ -91,6 +93,80 @@ class MediaNotificationListener : NotificationListenerService() {
 
         // In-memory cache of like status per track key
         private val likeStatusCache = LinkedHashMap<String, String>(32, 0.75f, true)
+
+        @Volatile
+        private var lastMediaPackageName: String? = null
+
+        private val albumArtCacheLock = Any()
+        private var cachedArtKey: String? = null
+        private var cachedArtBitmap: Bitmap? = null
+        private var cachedAlbumArt: String? = null
+        private var cachedAlbumArtLite: String? = null
+
+        private fun clearAlbumArtCache() {
+            synchronized(albumArtCacheLock) {
+                cachedArtKey = null
+                cachedArtBitmap = null
+                cachedAlbumArt = null
+                cachedAlbumArtLite = null
+            }
+        }
+
+        private fun encodeAlbumArt(artKey: String, albumArtBitmap: Bitmap?): Pair<String?, String?> {
+            if (albumArtBitmap == null) {
+                clearAlbumArtCache()
+                return null to null
+            }
+            synchronized(albumArtCacheLock) {
+                val prev = cachedArtBitmap
+                val isUnchanged = cachedArtKey == artKey && prev != null && try {
+                    !prev.isRecycled && albumArtBitmap.sameAs(prev)
+                } catch (_: Exception) {
+                    false
+                }
+                if (isUnchanged) {
+                    return cachedAlbumArt to cachedAlbumArtLite
+                }
+            }
+            val albumArtBase64 = try {
+                val outputStream = ByteArrayOutputStream()
+                // Compress to a smaller size to avoid large payloads
+                albumArtBitmap.compress(Bitmap.CompressFormat.JPEG, 50, outputStream)
+                Base64.encodeToString(outputStream.toByteArray(), Base64.NO_WRAP)
+            } catch (_: Exception) {
+                null
+            }
+            val albumArtLiteBase64 = try {
+                val outputStream = ByteArrayOutputStream()
+                // Scale down to 80x80 and lower quality for BLE
+                val scaled = Bitmap.createScaledBitmap(albumArtBitmap, 80, 80, true)
+                try {
+                    scaled.compress(Bitmap.CompressFormat.JPEG, 30, outputStream)
+                    Base64.encodeToString(outputStream.toByteArray(), Base64.NO_WRAP)
+                } finally {
+                    if (scaled !== albumArtBitmap) {
+                        scaled.recycle()
+                    }
+                }
+            } catch (_: Exception) {
+                null
+            }
+            synchronized(albumArtCacheLock) {
+                cachedArtKey = artKey
+                cachedArtBitmap = albumArtBitmap
+                cachedAlbumArt = albumArtBase64
+                cachedAlbumArtLite = albumArtLiteBase64
+            }
+            return albumArtBase64 to albumArtLiteBase64
+        }
+
+        private fun isMediaRelatedNotification(sbn: StatusBarNotification): Boolean {
+            if (currentMediaInfo == null) return true
+            val notification = sbn.notification ?: return false
+            return notification.category == Notification.CATEGORY_TRANSPORT ||
+                notification.extras?.containsKey(Notification.EXTRA_MEDIA_SESSION) == true ||
+                sbn.packageName == lastMediaPackageName
+        }
 
         // System packages to ignore
         private val SYSTEM_PACKAGES = setOf(
@@ -161,26 +237,6 @@ class MediaNotificationListener : NotificationListenerService() {
                             metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
                                 ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
 
-                        val albumArtBase64 = albumArtBitmap?.let {
-                            val outputStream = ByteArrayOutputStream()
-                            // Compress to a smaller size to avoid large payloads
-                            it.compress(Bitmap.CompressFormat.JPEG, 50, outputStream)
-                            Base64.encodeToString(outputStream.toByteArray(), Base64.NO_WRAP)
-                        }
-
-                        val albumArtLiteBase64 = albumArtBitmap?.let {
-                            try {
-                                val outputStream = ByteArrayOutputStream()
-                                // Scale down to 80x80 and lower quality for BLE
-                                val scaled = Bitmap.createScaledBitmap(it, 80, 80, true)
-                                scaled.compress(Bitmap.CompressFormat.JPEG, 30, outputStream)
-                                Base64.encodeToString(outputStream.toByteArray(), Base64.NO_WRAP)
-                            } catch (e: Exception) {
-                                null
-                            }
-                        }
-
-
                         // Log.d(TAG, "Media session - Title: $title, Artist: $artist, Playing: $isPlaying, State: ${playbackState?.state}")
 
                         // Determine like status; apply app filter and strict positive-only like detection
@@ -197,6 +253,9 @@ class MediaNotificationListener : NotificationListenerService() {
 
                         // Return the first session that has media info or is playing
                         if (title.isNotEmpty() || artist.isNotEmpty() || isPlaying) {
+                            lastMediaPackageName = controller.packageName
+                            val artKey = "${controller.packageName}|$title|$artist|$durationMs"
+                            val (albumArtBase64, albumArtLiteBase64) = encodeAlbumArt(artKey, albumArtBitmap)
                             return MediaInfo(
                                 isPlaying = isPlaying,
                                 title = title,
@@ -440,6 +499,9 @@ class MediaNotificationListener : NotificationListenerService() {
     private val notificationCache = LinkedList<Pair<String, String>>()
     private val maxCache = 1
 
+    @Volatile
+    private var cachedNotificationApps: List<com.sameerasw.airsync.domain.model.NotificationApp>? = null
+
     override fun onCreate() {
         super.onCreate()
         dataStoreManager = DataStoreManager(this)
@@ -454,6 +516,16 @@ class MediaNotificationListener : NotificationListenerService() {
                     isMediaListenerPaused = true
                 }
                 Log.d(TAG, "Initialized now playing setting: $enabled")
+            } catch (_: Exception) {
+            }
+        }
+
+        // Keep notification app preferences cached in memory instead of reading DataStore per notification
+        serviceScope.launch {
+            try {
+                dataStoreManager.getNotificationApps().collect { apps ->
+                    cachedNotificationApps = apps
+                }
             } catch (_: Exception) {
             }
         }
@@ -555,8 +627,8 @@ class MediaNotificationListener : NotificationListenerService() {
                 }"
             )
 
-            // Skip media processing if media listener is paused or globally disabled
-            if (!isMediaListenerPaused && isNowPlayingEnabled) {
+            // Skip media processing if media listener is paused, globally disabled, or notification is unrelated to media
+            if (!isMediaListenerPaused && isNowPlayingEnabled && isMediaRelatedNotification(notification)) {
                 // Update media info and check for changes (includes like status)
                 val previousMediaInfo = currentMediaInfo
                 updateMediaInfo()
@@ -569,7 +641,7 @@ class MediaNotificationListener : NotificationListenerService() {
             } else {
                 Log.d(
                     TAG,
-                    "Media listener paused/disabled - skipping media state change processing"
+                    "Skipping media state change processing (paused/disabled/non-media)"
                 )
             }
 
@@ -594,8 +666,8 @@ class MediaNotificationListener : NotificationListenerService() {
     private fun handleNotificationRemoval(sbn: StatusBarNotification) {
         Log.d(TAG, "Notification removed: ${sbn.packageName}")
 
-        // Skip media processing if media listener is paused or globally disabled
-        if (!isMediaListenerPaused && isNowPlayingEnabled) {
+        // Skip media processing if media listener is paused, globally disabled, or notification is unrelated to media
+        if (!isMediaListenerPaused && isNowPlayingEnabled && isMediaRelatedNotification(sbn)) {
             // Update media info and check for changes
             val previousMediaInfo = currentMediaInfo
             updateMediaInfo()
@@ -608,7 +680,7 @@ class MediaNotificationListener : NotificationListenerService() {
         } else {
             Log.d(
                 TAG,
-                "Media listener paused/disabled - skipping media state change processing after removal"
+                "Skipping media state change processing after removal (paused/disabled/non-media)"
             )
         }
 
@@ -676,7 +748,10 @@ class MediaNotificationListener : NotificationListenerService() {
                 }
 
                 // Check if this specific app is enabled for notifications
-                val notificationApps = dataStoreManager.getNotificationApps().first()
+                val notificationApps = cachedNotificationApps
+                    ?: dataStoreManager.getNotificationApps().first().also {
+                        cachedNotificationApps = it
+                    }
                 val appSettings = notificationApps.find { it.packageName == sbn.packageName }
 
                 // If app settings exist and it's disabled, skip

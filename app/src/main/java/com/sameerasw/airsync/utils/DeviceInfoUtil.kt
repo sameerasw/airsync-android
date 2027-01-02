@@ -226,26 +226,31 @@ object DeviceInfoUtil {
         }
     }
 
-    fun generateDeviceStatusJson(context: Context): String {
-        val batteryInfo = getBatteryInfo(context)
-        val audioInfo = getAudioInfo(context)
+    fun generateDeviceStatusJson(
+        context: Context,
+        includeNowPlaying: Boolean = true,
+        batteryInfo: BatteryInfo? = null,
+        audioInfo: AudioInfo? = null
+    ): String {
+        val resolvedBattery = batteryInfo ?: getBatteryInfo(context)
+        val resolvedAudio = audioInfo ?: getAudioInfo(context, includeNowPlaying)
 
         return JsonUtil.createDeviceStatusJson(
-            batteryLevel = batteryInfo.level,
-            isCharging = batteryInfo.isCharging,
+            batteryLevel = resolvedBattery.level,
+            isCharging = resolvedBattery.isCharging,
             isPaired = true,
-            isPlaying = audioInfo.isPlaying,
-            title = audioInfo.title,
-            artist = audioInfo.artist,
-            volume = audioInfo.volume,
-            isMuted = audioInfo.isMuted,
-            albumArt = audioInfo.albumArt,
-            albumArtLite = audioInfo.albumArtLite,
-            duration = audioInfo.durationMs,
-            position = audioInfo.positionMs,
-            positionTimestamp = audioInfo.positionTimestampMs,
-            isBuffering = audioInfo.isBuffering,
-            likeStatus = audioInfo.likeStatus
+            isPlaying = resolvedAudio.isPlaying,
+            title = resolvedAudio.title,
+            artist = resolvedAudio.artist,
+            volume = resolvedAudio.volume,
+            isMuted = resolvedAudio.isMuted,
+            albumArt = resolvedAudio.albumArt,
+            albumArtLite = resolvedAudio.albumArtLite,
+            duration = resolvedAudio.durationMs,
+            position = resolvedAudio.positionMs,
+            positionTimestamp = resolvedAudio.positionTimestampMs,
+            isBuffering = resolvedAudio.isBuffering,
+            likeStatus = resolvedAudio.likeStatus
         )
     }
 

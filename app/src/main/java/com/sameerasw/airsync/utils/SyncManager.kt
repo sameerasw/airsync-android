@@ -127,7 +127,12 @@ object SyncManager {
                 }
 
                 if (shouldSync) {
-                    val statusJson = DeviceInfoUtil.generateDeviceStatusJson(context)
+                    val statusJson = DeviceInfoUtil.generateDeviceStatusJson(
+                        context,
+                        includeNowPlaying = includeNowPlaying,
+                        batteryInfo = currentBattery,
+                        audioInfo = currentAudio
+                    )
                     // sendMessage handles both WebSocket and BLE fallback internally
                     val success = WebSocketUtil.sendMessage(statusJson)
 
@@ -270,12 +275,19 @@ object SyncManager {
 
                 // 2. Send device status (respect now playing setting)
                 val includeNowPlaying = dataStoreManager.getSendNowPlayingEnabled().first()
-                val statusJson = DeviceInfoUtil.generateDeviceStatusJson(context)
+                val initialAudio = DeviceInfoUtil.getAudioInfo(context, includeNowPlaying)
+                val initialBattery = DeviceInfoUtil.getBatteryInfo(context)
+                val statusJson = DeviceInfoUtil.generateDeviceStatusJson(
+                    context,
+                    includeNowPlaying = includeNowPlaying,
+                    batteryInfo = initialBattery,
+                    audioInfo = initialAudio
+                )
                 if (WebSocketUtil.sendMessage(statusJson)) {
                     Log.d(TAG, "Device status sent")
                     // Update cache
-                    lastAudioInfo = DeviceInfoUtil.getAudioInfo(context, includeNowPlaying)
-                    lastBatteryInfo = DeviceInfoUtil.getBatteryInfo(context)
+                    lastAudioInfo = initialAudio
+                    lastBatteryInfo = initialBattery
                 } else {
                     Log.e(TAG, "Failed to send device status")
                 }
