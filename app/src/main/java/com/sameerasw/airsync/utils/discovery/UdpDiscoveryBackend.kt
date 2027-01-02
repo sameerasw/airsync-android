@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -29,6 +30,7 @@ class UdpDiscoveryBackend : DiscoveryBackend {
         private const val BROADCAST_PORT = 8889
         private const val PRUNE_INTERVAL_MS = 10000L
         private const val DEVICE_TIMEOUT_MS = 25000L
+        private const val PASSIVE_REPLY_COOLDOWN_MS = 30000L
     }
 
     private val _discoveredDevices = MutableStateFlow<List<DiscoveredDevice>>(emptyList())
@@ -46,12 +48,16 @@ class UdpDiscoveryBackend : DiscoveryBackend {
     private var currentMode = DiscoveryMode.ACTIVE
 
     private var multicastLock: android.net.wifi.WifiManager.MulticastLock? = null
+    private val lastPassiveReplyByMac = HashMap<String, Long>()
 
+    @Synchronized
     private fun acquireMulticastLock(context: Context) {
         try {
             if (multicastLock == null) {
                 val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as android.net.wifi.WifiManager
-                multicastLock = wm.createMulticastLock("AirSync:UdpDiscoveryLock")
+                multicastLock = wm.createMulticastLock("AirSync:UdpDiscoveryLock").apply {
+                    setReferenceCounted(false)
+                }
             }
             if (multicastLock?.isHeld == false) {
                 multicastLock?.acquire()
@@ -62,6 +68,7 @@ class UdpDiscoveryBackend : DiscoveryBackend {
         }
     }
 
+    @Synchronized
     private fun releaseMulticastLock() {
         try {
             if (multicastLock?.isHeld == true) {
@@ -86,10 +93,8 @@ class UdpDiscoveryBackend : DiscoveryBackend {
         isRunning = true
         Log.d(TAG, "Starting UDP Discovery Backend (Mode: $currentMode)")
 
-        acquireMulticastLock(context)
         startListening(context)
         updateBroadcastingState(context)
-        startPruning()
     }
 
     override fun stop(context: Context) {
@@ -100,7 +105,13 @@ class UdpDiscoveryBackend : DiscoveryBackend {
         isRunning = false
         listeningJob?.cancel()
         broadcastJob?.cancel()
-        pruningJob?.cancel()
+        synchronized(this) {
+            pruningJob?.cancel()
+            pruningJob = null
+        }
+        synchronized(lastPassiveReplyByMac) {
+            lastPassiveReplyByMac.clear()
+        }
 
         releaseMulticastLock()
         try {
@@ -133,6 +144,7 @@ class UdpDiscoveryBackend : DiscoveryBackend {
 
         if (!PermissionUtil.isLocalNetworkPermissionGranted(context)) {
             Log.d(TAG, "Skipping broadcasting state update: local network permission not granted")
+            releaseMulticastLock()
             return
         }
 
@@ -141,7 +153,7 @@ class UdpDiscoveryBackend : DiscoveryBackend {
             startBroadcasting(context)
         } else {
             Log.d(TAG, "Switched to PASSIVE discovery (listening only)")
-            acquireMulticastLock(context)
+            releaseMulticastLock()
         }
     }
 
@@ -203,8 +215,11 @@ class UdpDiscoveryBackend : DiscoveryBackend {
                         handlePresenceMessage(context, json, sourceIp)
 
                         if (currentMode == DiscoveryMode.PASSIVE) {
-                            CoroutineScope(Dispatchers.IO).launch {
-                                broadcastPresence(context)
+                            val macKey = json.optString("id").ifEmpty { sourceIp ?: "unknown" }
+                            if (shouldReplyToPassivePresence(macKey)) {
+                                CoroutineScope(Dispatchers.IO).launch {
+                                    broadcastPresence(context)
+                                }
                             }
                         }
                     }
@@ -278,6 +293,19 @@ class UdpDiscoveryBackend : DiscoveryBackend {
         }
     }
 
+    private fun shouldReplyToPassivePresence(macKey: String): Boolean {
+        val now = System.currentTimeMillis()
+        synchronized(lastPassiveReplyByMac) {
+            val lastReply = lastPassiveReplyByMac[macKey] ?: 0L
+            if (now - lastReply < PASSIVE_REPLY_COOLDOWN_MS) {
+                return false
+            }
+            lastPassiveReplyByMac.entries.removeAll { now - it.value >= PASSIVE_REPLY_COOLDOWN_MS }
+            lastPassiveReplyByMac[macKey] = now
+            return true
+        }
+    }
+
     private fun updateDeviceList(device: DiscoveredDevice, newIps: Set<String>) {
         val currentList = _discoveredDevices.value.toMutableList()
         val index = currentList.indexOfFirst { it.id == device.id }
@@ -296,6 +324,7 @@ class UdpDiscoveryBackend : DiscoveryBackend {
             currentList.add(device)
         }
         _discoveredDevices.value = currentList
+        startPruning()
     }
 
     private fun startBroadcasting(context: Context) {
@@ -467,14 +496,26 @@ class UdpDiscoveryBackend : DiscoveryBackend {
         return ips
     }
 
+    @Synchronized
     private fun startPruning() {
+        if (!isRunning || pruningJob?.isActive == true || _discoveredDevices.value.isEmpty()) {
+            return
+        }
         pruningJob = CoroutineScope(Dispatchers.IO).launch {
-            while (isRunning) {
+            while (isActive && isRunning) {
                 delay(PRUNE_INTERVAL_MS)
                 val now = System.currentTimeMillis()
-                val active = _discoveredDevices.value.filter { now - it.lastSeen < DEVICE_TIMEOUT_MS }
-                if (active.size != _discoveredDevices.value.size) {
+                val current = _discoveredDevices.value
+                val active = current.filter { now - it.lastSeen < DEVICE_TIMEOUT_MS }
+                if (active.size != current.size) {
                     _discoveredDevices.value = active
+                }
+                synchronized(this@UdpDiscoveryBackend) {
+                    if (!isActive || !isRunning) return@launch
+                    if (_discoveredDevices.value.isEmpty()) {
+                        pruningJob = null
+                        return@launch
+                    }
                 }
             }
         }
