@@ -1222,7 +1222,8 @@ object WebSocketUtil {
                         val expandNetworking = ds.getExpandNetworkingEnabled().first()
                         // Or a known Mac address is on a network this phone is directly on: the phone's own hotspot
                         // has mobile data as the active network
-                        val canAttemptWifiSocket = hasWifiOrVpn || expandNetworking || macOnLink(ds)
+                        val isOnLink = if (hasWifiOrVpn) false else macOnLink(ds)
+                        val canAttemptWifiSocket = hasWifiOrVpn || expandNetworking || isOnLink
 
                         if (!isConnecting.get() && canAttemptWifiSocket) {
                             val last = ds.getLastConnectedDevice().first()
@@ -1256,10 +1257,20 @@ object WebSocketUtil {
                             }
                         }
 
-                        delay(backoffMs)
+                        val sleepMs = if (!hasWifiOrVpn && !isOnLink) {
+                            backoffMs.coerceAtLeast(60_000L)
+                        } else {
+                            backoffMs
+                        }
+                        delay(sleepMs)
                         failedStreak++
-                        // Exponential backoff capped at 30 seconds after extended failures
-                        val maxCap = if (failedStreak > 10) 30_000L else 10_000L
+                        // Progressive exponential backoff capped at 5 minutes after extended failures
+                        val maxCap = when {
+                            failedStreak <= 5 -> 10_000L
+                            failedStreak <= 10 -> 30_000L
+                            failedStreak <= 20 -> 120_000L
+                            else -> 300_000L
+                        }
                         backoffMs = (backoffMs * 1.5).toLong().coerceAtMost(maxCap)
                     }
                 }

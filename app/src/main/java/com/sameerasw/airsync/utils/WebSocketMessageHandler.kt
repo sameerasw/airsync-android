@@ -922,6 +922,10 @@ object WebSocketMessageHandler {
             delay(2500)
             Log.d(TAG, "Sending refreshed device info with ADB ports after delay")
             SyncManager.sendDeviceInfoNow(context)
+            delay(500)
+            if (!com.sameerasw.airsync.AirSyncApp.isAppForeground()) {
+                com.sameerasw.airsync.AdbDiscoveryHolder.stop()
+            }
         }
     }
 

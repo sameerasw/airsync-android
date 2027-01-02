@@ -52,6 +52,7 @@ import com.sameerasw.airsync.utils.PairingLink
 object AdbDiscoveryHolder {
     private var discovery: AdbMdnsDiscovery? = null
 
+    @Synchronized
     fun initialize(context: android.content.Context) {
         if (discovery == null) {
             Log.d("AdbDiscoveryHolder", "Initializing ADB discovery")
@@ -60,6 +61,7 @@ object AdbDiscoveryHolder {
         }
     }
 
+    @Synchronized
     fun restartDiscovery(context: android.content.Context) {
         Log.d("AdbDiscoveryHolder", "Restarting ADB discovery")
         discovery?.stopDiscovery()
@@ -67,10 +69,21 @@ object AdbDiscoveryHolder {
         initialize(context)
     }
 
+    @Synchronized
+    fun stop() {
+        if (discovery != null) {
+            Log.d("AdbDiscoveryHolder", "Stopping ADB discovery")
+            discovery?.stopDiscovery()
+            discovery = null
+        }
+    }
+
+    @Synchronized
     fun isDiscoveryActive(): Boolean {
         return discovery != null
     }
 
+    @Synchronized
     fun getDiscoveredServices(): List<AdbMdnsDiscovery.AdbServiceInfo> {
         return discovery?.getDiscoveredServices() ?: emptyList()
     }
@@ -168,6 +181,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        AdbDiscoveryHolder.stop()
         com.sameerasw.airsync.service.AirSyncService.notifyAppBackground(this)
     }
 
