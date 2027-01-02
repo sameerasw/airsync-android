@@ -42,14 +42,6 @@ object SyncManager {
 
             while (isActive && isSyncing.get()) {
                 try {
-                    // Heartbeat: Sync battery over BLE if authenticated and WS not connected to keep Mac connection alive
-                    if (com.sameerasw.airsync.data.ble.BleGattServer.isAnyAuthenticated() && !WebSocketUtil.isConnected()) {
-                        val currentBattery = DeviceInfoUtil.getBatteryInfo(context)
-                        com.sameerasw.airsync.data.ble.BleTransportBridge.sendBatteryStatus(
-                            currentBattery
-                        )
-                    }
-
                     LockStateMonitor.publish(context)
 
                     // Check if sync is needed (either via WebSocket or BLE)

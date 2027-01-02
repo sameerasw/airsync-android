@@ -148,7 +148,7 @@ class BleConnectionManager(private val context: Context) {
             }
         }
         adapterReceiver = null
-        bleServer?.stop()
+        bleServer?.destroy()
     }
 
     val isAuthenticated: Boolean
@@ -166,7 +166,7 @@ class BleConnectionManager(private val context: Context) {
 
     fun restartServer() {
         Log.d(TAG, "Restarting BLE GATT server...")
-        bleServer?.stop()
+        bleServer?.destroy()
         bleServer = BleGattServer(context)
         _serverFlow.value = bleServer
         BleTransportBridge.initialize(bleServer!!)
